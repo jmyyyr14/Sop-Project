@@ -1,0 +1,379 @@
+/* Document CSS for SOP Cover & Tables (A4 Landscape Print / PDF / Live Preview) */
+@page {
+    size: A4 landscape;
+    margin: 10mm;
+}
+
+*, *:before, *:after {
+    box-sizing: border-box;
+}
+
+.sop-cover-sheet {
+    box-sizing: border-box;
+    width: 277mm;
+    min-height: 190mm;
+    height: 190mm;
+    margin: 0 auto;
+    background: #ffffff;
+    color: #000000;
+    font-family: Arial, "Liberation Sans", Helvetica, sans-serif;
+    font-size: 9pt;
+    line-height: 1.25;
+    border: 1px solid #000000;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+}
+
+/* Tabel Bagian Atas: Kiri Logo (50%), Kanan Info (50%) */
+.sop-cover-top-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    border-bottom: 1px solid #000000;
+    height: 75mm;
+    max-height: 75mm;
+    box-sizing: border-box;
+}
+
+.sop-cover-left-cell {
+    width: 50%;
+    height: 75mm;
+    border-right: 1px solid #000000;
+    padding: 10px 14px;
+    vertical-align: middle;
+    box-sizing: border-box;
+}
+
+.sop-cover-left-content {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+}
+
+.sop-logo-img {
+    height: 90px;
+    width: auto;
+    object-fit: contain;
+    display: block;
+}
+
+.sop-instansi-text {
+    text-align: center;
+    line-height: 1.25;
+}
+
+.sop-instansi-title {
+    font-weight: bold;
+    font-style: italic;
+    font-size: 11pt;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.sop-instansi-sub {
+    font-weight: bold;
+    font-style: italic;
+    font-size: 10.5pt;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-top: 1px;
+}
+
+.sop-bagian-text {
+    font-weight: bold;
+    font-size: 9pt;
+    text-transform: uppercase;
+    text-align: center;
+    line-height: 1.3;
+}
+
+/* Tabel Info Bagian Kanan */
+.sop-cover-right-cell {
+    width: 50%;
+    height: 75mm;
+    padding: 0;
+    vertical-align: top;
+    box-sizing: border-box;
+}
+
+.sop-cover-meta-grid {
+    display: grid;
+    grid-template-rows: 6.5mm 6.5mm 6.5mm 6.5mm minmax(26mm, 1fr) auto;
+    width: 100%;
+    height: 75mm;
+    box-sizing: border-box;
+}
+
+.sop-meta-row {
+    display: grid;
+    grid-template-columns: 32% 20px minmax(0, 1fr);
+    border-bottom: 1px solid #000000;
+    box-sizing: border-box;
+    min-height: 0;
+}
+
+.sop-meta-row:last-child {
+    border-bottom: none;
+}
+
+.sop-row-fixed {
+    height: 6.5mm;
+    max-height: 6.5mm;
+}
+
+.sop-row-fixed .sop-meta-label,
+.sop-row-fixed .sop-meta-sep,
+.sop-row-fixed .sop-meta-val {
+    display: flex;
+    align-items: center;
+    font-size: 8.5pt;
+    box-sizing: border-box;
+}
+
+.sop-meta-label {
+    font-weight: bold;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.sop-meta-sep {
+    text-align: center;
+    padding: 2px 0 !important;
+    font-weight: bold;
+}
+
+.sop-meta-val {
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.sop-row-disahkan {
+    min-height: 26mm;
+}
+
+.sop-row-disahkan .sop-meta-label,
+.sop-row-disahkan .sop-meta-sep {
+    display: flex;
+    align-items: flex-start;
+    padding-top: 6px;
+}
+
+.sop-meta-val-disahkan {
+    padding: 6px 10px 4px 10px;
+    box-sizing: border-box;
+    text-align: center;
+    min-width: 0;
+    min-height: 0;
+}
+
+.sop-disahkan-wrapper {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    height: 100%;
+    text-align: center;
+    box-sizing: border-box;
+}
+
+.sop-disahkan-jabatan {
+    font-size: 8.5pt;
+    text-align: center;
+}
+
+.sop-disahkan-ttd-space {
+    flex: 1;
+    min-height: 6mm;
+}
+
+.sop-disahkan-pejabat {
+    text-align: center;
+    width: 100%;
+    font-size: 8.5pt;
+    padding-bottom: 2px;
+}
+
+.sop-disahkan-nama {
+    text-decoration: underline;
+    font-weight: bold;
+    text-align: center;
+}
+
+.sop-disahkan-nip {
+    text-align: center;
+    margin-top: 1px;
+}
+
+.sop-row-nama {
+    min-height: 7.5mm;
+}
+
+.sop-row-nama .sop-meta-label,
+.sop-row-nama .sop-meta-sep {
+    display: flex;
+    align-items: center;
+}
+
+.sop-meta-val-nama {
+    font-weight: bold;
+    font-size: 9pt;
+    line-height: 1.2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    min-height: 7.5mm;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.sop-meta-val-nama.sop-nama-normal {
+    font-size: 9pt;
+}
+
+.sop-meta-val-nama.sop-nama-sedang {
+    font-size: 8.5pt;
+}
+
+.sop-meta-val-nama.sop-nama-padat {
+    font-size: 8pt;
+}
+
+.sop-meta-val-nama.sop-nama-sangat-panjang {
+    font-size: 8pt;
+}
+
+.sop-meta-val-nama.sop-nama-sangat-panjang .sop-nama-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Tabel Bagian Bawah: 6 Kotak (2 Kolom x 3 Baris) */
+.sop-cover-bottom-table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    flex: 1;
+    box-sizing: border-box;
+}
+
+.sop-cover-bottom-table tr {
+    border-bottom: 1px solid #000000;
+}
+
+.sop-cover-bottom-table tr:last-child {
+    border-bottom: none;
+}
+
+.sop-box-cell {
+    width: 50%;
+    vertical-align: top;
+    padding: 0;
+    box-sizing: border-box;
+    height: 38.3mm;
+}
+
+.sop-box-left {
+    border-right: 1px solid #000000;
+}
+
+.sop-box-container {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    box-sizing: border-box;
+}
+
+.sop-cover-box-header {
+    background-color: #e5e7eb;
+    font-weight: bold;
+    font-size: 9pt;
+    height: 22px;
+    min-height: 22px;
+    max-height: 22px;
+    padding: 0 8px;
+    border-bottom: 1px solid #000000;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    flex-shrink: 0;
+}
+
+.sop-cover-box-body {
+    padding: 4px 8px;
+    overflow: hidden;
+    flex: 1;
+    box-sizing: border-box;
+}
+
+.sop-cover-list {
+    margin: 0;
+    padding: 0;
+    font-size: 9pt;
+    line-height: 1.25;
+}
+
+.sop-cover-list-item {
+    display: grid;
+    grid-template-columns: 5mm minmax(0, 1fr);
+    column-gap: 1.5mm;
+    align-items: start;
+    margin-bottom: 1px;
+}
+
+.sop-cover-list-num {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.sop-cover-list-text {
+    min-width: 0;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+
+@media print {
+    html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        width: 277mm !important;
+        height: 190mm !important;
+    }
+    .print-wrapper {
+        margin: 0 !important;
+        padding: 0 !important;
+        display: block !important;
+        width: 277mm !important;
+        height: 190mm !important;
+    }
+    .sop-cover-sheet {
+        margin: 0 !important;
+        width: 277mm !important;
+        height: 190mm !important;
+        max-height: 190mm !important;
+        box-shadow: none !important;
+        border: 1px solid #000000 !important;
+        page-break-after: avoid !important;
+        break-after: avoid !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+    }
+}
