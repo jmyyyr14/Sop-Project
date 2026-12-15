@@ -4,9 +4,9 @@ namespace App\Console\Commands;
 
 use App\Models\Team;
 use App\Models\User;
+use App\Support\TemporaryPassword;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 
 class CreateUserCommand extends Command
 {
@@ -91,7 +91,7 @@ class CreateUserCommand extends Command
         // Atur kata sandi (14 karakter acak bila kosong)
         $isGenerated = false;
         if (empty($password)) {
-            $password = Str::password(14, letters: true, numbers: true, symbols: true, spaces: false);
+            $password = TemporaryPassword::generate(14);
             $isGenerated = true;
         } elseif (strlen((string) $password) < 8) {
             $this->error('Kata sandi minimal harus terdiri dari 8 karakter.');

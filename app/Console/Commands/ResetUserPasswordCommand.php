@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Support\TemporaryPassword;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -38,11 +39,12 @@ class ResetUserPasswordCommand extends Command
             return self::FAILURE;
         }
 
-        $tempPassword = Str::password(14, letters: true, numbers: true, symbols: true, spaces: false);
+        $tempPassword = TemporaryPassword::generate(14);
 
         $user->forceFill([
             'password' => Hash::make($tempPassword),
             'harus_ganti_password' => true,
+            'remember_token' => Str::random(60),
         ])->save();
 
         $this->info("✓ Kata sandi untuk '{$user->email}' berhasil direset.");

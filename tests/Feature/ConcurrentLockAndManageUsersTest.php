@@ -10,10 +10,12 @@ use App\Models\SopActivity;
 use App\Models\SopExecutor;
 use App\Models\Team;
 use App\Models\User;
+use App\Support\TemporaryPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
+use Livewire\Volt\Volt;
 use Tests\TestCase;
 
 class ConcurrentLockAndManageUsersTest extends TestCase
@@ -384,5 +386,66 @@ class ConcurrentLockAndManageUsersTest extends TestCase
             ->assertHasErrors('editRole');
 
         $this->assertSame('admin', $this->admin->fresh()->role);
+    }
+
+    public function test_temporary_password_generator_excludes_unsafe_and_ambiguous_characters(): void
+    {
+        for ($i = 0; $i < 25; $i++) {
+            $pw = TemporaryPassword::generate(14);
+            $this->assertSame(14, strlen($pw));
+            $this->assertMatchesRegularExpression('/^[A-HJ-NP-Za-km-z2-9@#%+\-=]+$/', $pw);
+            $this->assertDoesNotMatchRegularExpression('/["\'`*_\~<>&\\\\\s0O1lI]/', $pw);
+        }
+    }
+
+    public function test_reset_password_end_to_end_login_with_trimmed_email_and_redirects_to_profile(): void
+    {
+        $this->actingAs($this->admin);
+
+        $component = Livewire::test(ManageUsers::class)
+            ->call('openResetPasswordModal', $this->pegawaiA->id)
+            ->call('confirmResetPassword')
+            ->assertSet('showPasswordResultModal', true);
+
+        $tempPassword = $component->get('generatedPassword');
+        $this->assertSame(14, strlen($tempPassword));
+
+        // Logout admin, lalu pegawai mencoba login pakai password hasil reset (dengan spasi & huruf besar di email)
+        $this->post('/logout');
+        $this->assertGuest();
+
+        Volt::test('pages.auth.login')
+            ->set('form.email', '  '.strtoupper($this->pegawaiA->email).'  ')
+            ->set('form.password', $tempPassword)
+            ->call('login')
+            ->assertHasNoErrors()
+            ->assertRedirect(route('dashboard', absolute: false));
+
+        $this->assertAuthenticatedAs($this->pegawaiA);
+
+        // Karena harus_ganti_password = true, akses dashboard dialihkan ke /profile
+        $this->get(route('dashboard'))
+            ->assertRedirect(route('profile'));
+    }
+
+    public function test_login_shows_specific_error_for_unregistered_email_vs_wrong_password(): void
+    {
+        // 1. Email tidak terdaftar -> error di form.email
+        Volt::test('pages.auth.login')
+            ->set('form.email', 'tidakada@bps.go.id')
+            ->set('form.password', 'sembarang123')
+            ->call('login')
+            ->assertHasErrors(['form.email'])
+            ->assertHasNoErrors(['form.password'])
+            ->assertSee('Email tidak terdaftar');
+
+        // 2. Email terdaftar tapi kata sandi salah -> error di form.password
+        Volt::test('pages.auth.login')
+            ->set('form.email', $this->pegawaiA->email)
+            ->set('form.password', 'password-yang-salah')
+            ->call('login')
+            ->assertHasErrors(['form.password'])
+            ->assertHasNoErrors(['form.email'])
+            ->assertSee('Kata sandi salah');
     }
 }

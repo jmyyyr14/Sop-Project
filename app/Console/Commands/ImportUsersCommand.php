@@ -4,9 +4,9 @@ namespace App\Console\Commands;
 
 use App\Models\Team;
 use App\Models\User;
+use App\Support\TemporaryPassword;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 
 class ImportUsersCommand extends Command
 {
@@ -208,7 +208,7 @@ class ImportUsersCommand extends Command
 
         $createdRows = [];
         foreach ($validPlan as $item) {
-            $tempPassword = Str::password(14, letters: true, numbers: true, symbols: true, spaces: false);
+            $tempPassword = TemporaryPassword::generate(14);
 
             User::create([
                 'name' => $item['nama'],

@@ -4,6 +4,7 @@ namespace App\Livewire\Admin;
 
 use App\Models\Team;
 use App\Models\User;
+use App\Support\TemporaryPassword;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
@@ -168,7 +169,7 @@ class ManageUsers extends Component
             'createTeamId.exists' => 'Tim kerja tidak ditemukan.',
         ]);
 
-        $plainPassword = Str::password(14);
+        $plainPassword = TemporaryPassword::generate(14);
 
         $user = User::create([
             'name' => $validated['createName'],
@@ -296,11 +297,12 @@ class ManageUsers extends Component
         }
 
         $target = User::findOrFail($this->resetTargetId);
-        $plainPassword = Str::password(14);
+        $plainPassword = TemporaryPassword::generate(14);
 
         $target->forceFill([
             'password' => Hash::make($plainPassword),
             'harus_ganti_password' => true,
+            'remember_token' => Str::random(60),
         ])->save();
 
         $this->showResetPasswordModal = false;

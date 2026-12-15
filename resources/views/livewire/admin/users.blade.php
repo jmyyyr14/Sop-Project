@@ -460,7 +460,35 @@
     {{-- Modal: Hasil Kata Sandi Sementara (Sekali Tampil) --}}
     @if ($showPasswordResultModal)
         <div role="dialog" aria-modal="true" aria-labelledby="modal-password-result-title"
-            x-data="{ copied: false }"
+            x-data="{
+                copied: false,
+                copyFailed: false,
+                async copyPassword() {
+                    const input = this.$refs.tempPasswordInput;
+                    if (!input) return;
+                    const value = input.value;
+                    this.copyFailed = false;
+                    try {
+                        if (navigator.clipboard && window.isSecureContext) {
+                            await navigator.clipboard.writeText(value);
+                            this.copied = true;
+                        } else {
+                            input.focus();
+                            input.select();
+                            input.setSelectionRange(0, value.length);
+                            const ok = document.execCommand('copy');
+                            if (!ok) throw new Error('execCommand failed');
+                            this.copied = true;
+                        }
+                        setTimeout(() => { this.copied = false; }, 2000);
+                    } catch (e) {
+                        input.focus();
+                        input.select();
+                        this.copied = false;
+                        this.copyFailed = true;
+                    }
+                }
+            }"
             class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
             <div class="bg-surface text-body rounded-2xl p-6 max-w-md w-full shadow-2xl border border-line space-y-4">
                 <div class="flex items-center gap-3 text-success-text">
@@ -477,22 +505,28 @@
                     Simpan atau salin kata sandi sementara ini sekarang. Demi keamanan, kata sandi hanya ditampilkan <strong>satu kali</strong>.
                 </div>
 
-                <div class="flex items-center gap-2">
-                    <input
-                        type="text"
-                        readonly
-                        value="{{ $generatedPassword }}"
-                        aria-label="Kata sandi sementara"
-                        class="form-input font-mono text-sm min-h-[44px] select-all"
-                    >
-                    <button
-                        type="button"
-                        @click="navigator.clipboard?.writeText(@js($generatedPassword)); copied = true; setTimeout(() => copied = false, 2000)"
-                        class="btn-secondary min-h-[44px] px-4 py-2 text-xs font-semibold shrink-0 cursor-pointer"
-                    >
-                        <span x-show="!copied">Salin</span>
-                        <span x-show="copied" style="display: none;">Tersalin</span>
-                    </button>
+                <div class="space-y-1.5">
+                    <div class="flex items-center gap-2">
+                        <input
+                            x-ref="tempPasswordInput"
+                            type="text"
+                            readonly
+                            value="{{ $generatedPassword }}"
+                            aria-label="Kata sandi sementara"
+                            class="form-input font-mono text-sm min-h-[44px] select-all"
+                        >
+                        <button
+                            type="button"
+                            @click="copyPassword()"
+                            class="btn-secondary min-h-[44px] px-4 py-2 text-xs font-semibold shrink-0 cursor-pointer"
+                        >
+                            <span x-show="!copied">Salin</span>
+                            <span x-show="copied" style="display: none;">Tersalin</span>
+                        </button>
+                    </div>
+                    <p x-show="copyFailed" style="display: none;" class="text-xs text-warning-text">
+                        Browser memblokir salin otomatis. Silakan salin langsung dari kotak di atas (Ctrl+C).
+                    </p>
                 </div>
 
                 <div class="flex items-center justify-end pt-2 border-t border-line">
