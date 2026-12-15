@@ -123,7 +123,14 @@
                         v{{ $headerVersion }}@if ($isOldVersion) (Arsip)@endif
                     </span>
                     <span class="text-xs text-muted min-w-0 break-words">
-                        <span class="tabular-nums whitespace-nowrap" title="{{ $headerNomor }}">{{ $headerNomor }}</span> &bull; {{ $headerTim }}
+                        <span class="tabular-nums whitespace-nowrap" title="{{ $headerNomor }}">{{ $headerNomor }}</span>
+                        @if ($currentUser?->isAdmin() && ! $isOldVersion && $sop->isFinal())
+                            <button type="button" wire:click="openCorrectNumberModal"
+                                class="ml-1.5 inline-flex items-center gap-1 text-[11px] font-semibold text-accent-text hover:underline cursor-pointer">
+                                Koreksi Nomor
+                            </button>
+                        @endif
+                        &bull; {{ $headerTim }}
                     </span>
                 </div>
 
@@ -306,5 +313,73 @@
                 ])
             </x-doc-scaler>
         @endforeach
+    @endif
+
+    @if ($showCorrectNumberModal)
+        <div role="dialog" aria-modal="true" aria-labelledby="modal-correct-number-title"
+            @keydown.escape.window="$wire.set('showCorrectNumberModal', false)"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+            <div class="bg-surface text-body rounded-2xl p-6 max-w-md w-full shadow-2xl border border-line space-y-4">
+                <div class="flex items-center justify-between border-b border-line pb-3">
+                    <div>
+                        <h2 id="modal-correct-number-title" class="text-lg font-bold text-body">Koreksi Nomor SOP</h2>
+                        <p class="text-xs text-muted">Khusus Admin untuk menyesuaikan nomor urut &amp; tahun SOP Final</p>
+                    </div>
+                    <button type="button" wire:click="$set('showCorrectNumberModal', false)" aria-label="Tutup modal"
+                        class="text-muted hover:text-body cursor-pointer">
+                        <x-icon name="x-mark" class="w-5 h-5" />
+                    </button>
+                </div>
+
+                <form wire:submit.prevent="saveCorrectNumber" class="space-y-4">
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label for="correct-nomor-urut" class="block text-sm font-medium text-body mb-1">Nomor Urut</label>
+                            <input id="correct-nomor-urut" type="number" min="1" max="999" step="1"
+                                wire:model.live="correctNomorUrut" class="form-input min-h-[44px] tabular-nums" required>
+                            @error('correctNomorUrut')
+                                <p class="text-xs text-danger-text mt-1">{{ $message }}</p>
+                            @enderror
+                        </div>
+
+                        <div>
+                            <label for="correct-nomor-tahun" class="block text-sm font-medium text-body mb-1">Tahun</label>
+                            <input id="correct-nomor-tahun" type="number" min="2000"
+                                max="{{ (int) now('Asia/Jakarta')->format('Y') + 1 }}" step="1"
+                                wire:model.live="correctNomorTahun" class="form-input min-h-[44px] tabular-nums" required>
+                            @error('correctNomorTahun')
+                                <p class="text-xs text-danger-text mt-1">{{ $message }}</p>
+                            @enderror
+                        </div>
+                    </div>
+
+                    @if ($correctUsedNumbersInfo)
+                        <div class="p-3 rounded-xl bg-surface-2 border border-line text-xs text-muted leading-relaxed">
+                            @if (! empty($correctUsedNumbersInfo['used']))
+                                <span>
+                                    Sudah terpakai ({{ $correctUsedNumbersInfo['kode'] }}/{{ $correctUsedNumbersInfo['tahun'] }}):
+                                    <strong class="text-body font-mono tabular-nums">{{ implode(', ', array_map(fn ($n) => str_pad((string) $n, 2, '0', STR_PAD_LEFT), $correctUsedNumbersInfo['used'])) }}</strong>.
+                                </span>
+                            @else
+                                <span>
+                                    Belum ada nomor lain untuk {{ $correctUsedNumbersInfo['kode'] }}/{{ $correctUsedNumbersInfo['tahun'] }}.
+                                </span>
+                            @endif
+                        </div>
+                    @endif
+
+                    <div class="flex items-center justify-end gap-3 pt-2 border-t border-line">
+                        <button type="button" wire:click="$set('showCorrectNumberModal', false)"
+                            class="btn-secondary min-h-[44px] px-4 py-2 text-sm cursor-pointer">
+                            Batal
+                        </button>
+                        <button type="submit" wire:loading.attr="disabled"
+                            class="btn-primary min-h-[44px] px-5 py-2 text-sm cursor-pointer">
+                            Simpan Nomor
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
     @endif
 </div>

@@ -1141,14 +1141,60 @@
                             @enderror
                         </div>
 
+                        {{-- 3. Nomor Urut SOP (Otomatis atau Isi Manual) --}}
+                        <div class="pt-1 border-t border-line space-y-2.5">
+                            <x-field label="Nomor Urut SOP" :required="false"
+                                hint="Pilih 'Otomatis' untuk SOP baru atau bila belum tahu nomor urutnya; pilih 'Isi Manual' untuk SOP lama yang sudah bernomor."
+                                :error="$errors->first('nomor_urut')">
+                                <x-segmented :options="['otomatis' => 'Otomatis', 'manual' => 'Isi Manual']" :selected="$mode_nomor_urut" action="selectModeNomorUrut"
+                                    :disabled="$isNumberLocked" />
+
+                                @if ($mode_nomor_urut === 'manual')
+                                    <div class="pt-2 space-y-2">
+                                        <div class="flex flex-wrap items-center gap-3">
+                                            <label for="input-nomor-urut" class="text-xs font-semibold text-body">
+                                                Masukkan nomor urut (1&ndash;999): <span class="text-danger-text">*</span>
+                                            </label>
+                                            <input type="number" id="input-nomor-urut" min="1" max="999"
+                                                step="1" wire:model.live.debounce.250ms="nomor_urut"
+                                                placeholder="Mis. 5"
+                                                @if ($isNumberLocked) readonly disabled @endif
+                                                class="w-24 min-h-[38px] text-center text-sm font-bold rounded-lg border py-1.5 px-2.5 tabular-nums focus:border-accent-text focus:ring-2 focus:ring-accent-text/20 {{ $isNumberLocked ? 'bg-surface-2 text-muted cursor-not-allowed border-line' : ($errors->has('nomor_urut') ? 'border-danger-border bg-danger-bg text-danger-text' : 'bg-surface text-body border-line-strong') }}">
+                                        </div>
+
+                                        @if ($usedNumbersInfo)
+                                            <div class="p-2.5 rounded-lg bg-surface-2 border border-line text-xs text-muted leading-relaxed">
+                                                @if (! empty($usedNumbersInfo['used']))
+                                                    <span>
+                                                        Sudah terpakai ({{ $usedNumbersInfo['kode'] }}/{{ $usedNumbersInfo['tahun'] }}):
+                                                        <strong class="text-body font-mono tabular-nums">{{ implode(', ', array_map(fn ($n) => str_pad((string) $n, 2, '0', STR_PAD_LEFT), $usedNumbersInfo['used'])) }}</strong>.
+                                                    </span>
+                                                @else
+                                                    <span>
+                                                        Belum ada nomor urut terpakai untuk {{ $usedNumbersInfo['kode'] }}/{{ $usedNumbersInfo['tahun'] }}.
+                                                    </span>
+                                                @endif
+                                                <span class="ml-1">
+                                                    Nomor otomatis berikutnya:
+                                                    <strong class="text-accent-text font-mono tabular-nums">{{ str_pad((string) $usedNumbersInfo['next_auto'], 2, '0', STR_PAD_LEFT) }}</strong>.
+                                                </span>
+                                            </div>
+                                        @endif
+                                    </div>
+                                @endif
+                            </x-field>
+                        </div>
+
                         @if ($isNumberLocked)
                             <p class="text-xs text-muted italic">Terkunci karena nomor SOP sudah ditetapkan. Bila
                                 keliru, duplikat SOP lalu perbaiki.</p>
                         @endif
 
-                        {{-- 3. Nomor SOP (otomatis) terpecah per segmen di paling bawah kartu Nomor SOP --}}
-                        <x-result-field label="Nomor SOP (otomatis)" :value="$previewNomorSop" :badge="null"
-                            :kodeLabel="$kategori === 'inovasi' ? 'Kode satker' : 'Kode tim'" hint="Nomor urut ditetapkan otomatis saat SOP difinalkan." />
+                        {{-- 4. Nomor SOP terpecah per segmen di paling bawah kartu Nomor SOP --}}
+                        <x-result-field :label="$mode_nomor_urut === 'manual' ? 'Nomor SOP (manual)' : 'Nomor SOP (otomatis)'"
+                            :value="$previewNomorSop" :badge="null"
+                            :kodeLabel="$kategori === 'inovasi' ? 'Kode satker' : 'Kode tim'"
+                            :hint="$mode_nomor_urut === 'manual' ? 'Nomor urut mengikuti isian manual Anda saat difinalkan.' : 'Nomor urut ditetapkan otomatis saat SOP difinalkan.'" />
                     </x-form-section>
 
                     {{-- KARTU 4: PENGESAHAN --}}
@@ -1333,15 +1379,16 @@
                     <div class="card p-5 sm:p-6 space-y-5">
                         {{-- Judul & Teks Bantu --}}
                         <div class="border-b border-line pb-4">
-                            <div class="flex items-center justify-between">
-                                <h2 class="text-lg font-bold text-body flex items-center gap-2">
-                                    <span class="w-2.5 h-6 bg-accent rounded-full"></span>
-                                    Siapa saja pelaksana SOP ini?
+                            <div class="flex flex-wrap items-center justify-between gap-2.5">
+                                <h2 class="text-lg font-bold text-body flex items-center gap-2 min-w-0">
+                                    <span class="w-2.5 h-6 bg-accent rounded-full shrink-0"></span>
+                                    <span>Siapa saja pelaksana SOP ini?</span>
                                 </h2>
                                 {{-- Indikator Jumlah --}}
                                 <span
-                                    class="text-xs font-semibold px-2.5 py-1 rounded-full {{ count($executors) > 8 ? 'bg-warning-bg text-warning-text border border-warning-border' : 'bg-accent-muted text-accent-text border border-accent' }}">
-                                    {{ count($executors) }} dari maks. 8 pelaksana
+                                    title="{{ count($executors) }} dari maks. 8 pelaksana ideal"
+                                    class="inline-flex items-center whitespace-nowrap shrink-0 tabular-nums text-xs font-semibold px-2.5 py-1 rounded-full {{ count($executors) > 8 ? 'bg-warning-bg text-warning-text border border-warning-border' : 'bg-accent-muted text-accent-text border border-accent' }}">
+                                    {{ count($executors) }} / 8 pelaksana
                                 </span>
                             </div>
                             <p class="text-xs text-muted mt-1.5 leading-relaxed">
@@ -1370,7 +1417,7 @@
                             <div class="bg-surface-2 rounded-xl p-3.5 border border-line space-y-2">
                                 <span class="text-xs font-semibold text-muted block">Saran Cepat (klik untuk
                                     menambahkan):</span>
-                                <div class="flex flex-wrap gap-1.5">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                     @php
                                         $currentLower = array_map(
                                             fn($e) => strtolower(trim($e['nama'] ?? '')),
@@ -1383,23 +1430,24 @@
                                         @endphp
                                         <button type="button"
                                             wire:click="addExecutorFromChip(@js($chip))"
+                                            title="{{ $chip }}"
                                             @if ($isAdded || count($executors) >= 12) disabled @endif
-                                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150
+                                            class="w-full min-h-[36px] inline-flex items-center justify-start gap-2 px-3 py-1.5 rounded-lg text-xs font-medium text-left transition-all duration-150
                                                {{ $isAdded
                                                    ? 'bg-accent-muted text-accent-text opacity-60 cursor-default border border-accent'
                                                    : (count($executors) >= 12
                                                        ? 'bg-surface-2 text-muted opacity-50 cursor-not-allowed border border-line'
-                                                       : 'bg-surface text-body hover:bg-accent-muted hover:text-accent-text hover:border-accent border border-line-strong shadow-2xs cursor-pointer active:scale-95') }}">
+                                                       : 'bg-surface text-body hover:bg-accent-muted hover:text-accent-text hover:border-accent border border-line shadow-2xs cursor-pointer active:scale-[0.99]') }}">
                                             @if ($isAdded)
-                                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor"
+                                                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor"
                                                     stroke-width="2.5" viewBox="0 0 24 24">
                                                     <path stroke-linecap="round" stroke-linejoin="round"
                                                         d="M4.5 12.75l6 6 9-13.5" />
                                                 </svg>
                                             @else
-                                                <span class="font-bold">+</span>
+                                                <span class="font-bold shrink-0">+</span>
                                             @endif
-                                            {{ $chip }}
+                                            <span class="truncate">{{ $chip }}</span>
                                         </button>
                                     @endforeach
                                 </div>

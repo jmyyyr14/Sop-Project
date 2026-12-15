@@ -50,6 +50,10 @@ class Wizard extends Component
 
     public string $nomor_sop = '';
 
+    public string $mode_nomor_urut = 'otomatis'; // 'otomatis' | 'manual'
+
+    public int|string|null $nomor_urut = null;
+
     public string $pernah_revisi = 'belum'; // 'belum' | 'sudah'
 
     public int|string|null $revisi_dasar = 0;
@@ -147,6 +151,10 @@ class Wizard extends Component
             'kategori' => 'required|in:reguler,inovasi',
             'team_id' => $this->kategori === 'reguler' ? 'required|exists:teams,id' : 'nullable',
             'bagian_tim_kerja' => 'required|string|max:255',
+            'mode_nomor_urut' => 'required|in:otomatis,manual',
+            'nomor_urut' => $this->mode_nomor_urut === 'manual'
+                ? 'required|integer|min:1|max:999'
+                : 'nullable|integer|min:1|max:999',
             'pernah_revisi' => 'required|in:belum,sudah',
             'revisi_dasar' => $this->pernah_revisi === 'sudah'
                 ? 'required|integer|min:1|max:99'
@@ -183,6 +191,11 @@ class Wizard extends Component
             'team_id.required' => 'Tim belum dipilih.',
             'team_id.exists' => 'Tim yang dipilih tidak valid.',
             'bagian_tim_kerja.required' => 'Tim Kerja belum diisi.',
+            'mode_nomor_urut.in' => 'Mode nomor urut tidak valid.',
+            'nomor_urut.required' => 'Nomor urut SOP wajib diisi bila memilih mode manual.',
+            'nomor_urut.integer' => 'Nomor urut SOP harus berupa bilangan bulat.',
+            'nomor_urut.min' => 'Nomor urut SOP minimal 1.',
+            'nomor_urut.max' => 'Nomor urut SOP maksimal 999.',
             'revisi_dasar.required' => 'Jumlah revisi sebelumnya wajib diisi.',
             'revisi_dasar.integer' => 'Jumlah revisi sebelumnya harus berupa bilangan bulat.',
             'revisi_dasar.min' => 'Jumlah revisi sebelumnya minimal 1.',
@@ -206,8 +219,7 @@ class Wizard extends Component
 
     public function getIsNumberLockedProperty(): bool
     {
-        return $this->sop->nomor_urut !== null
-            || $this->sop->status === 'final'
+        return $this->sop->status === 'final'
             || $this->sop->isRevising();
     }
 
@@ -252,7 +264,8 @@ class Wizard extends Component
                 }
             }
         }
-        $this->resetErrorBag(['kategori', 'team_id']);
+        $this->resetErrorBag(['kategori', 'team_id', 'nomor_urut']);
+        $this->validateManualNomorUrutNotTaken();
         $this->dispatch('preview-updated');
     }
 
@@ -287,7 +300,8 @@ class Wizard extends Component
                 }
             }
         }
-        $this->resetErrorBag(['team_id', 'bagian_tim_kerja']);
+        $this->resetErrorBag(['team_id', 'bagian_tim_kerja', 'nomor_urut']);
+        $this->validateManualNomorUrutNotTaken();
         $this->dispatch('preview-updated');
     }
 
@@ -406,6 +420,8 @@ class Wizard extends Component
     {
         if (! $this->isNumberLocked && ! $this->nomorTahunEditedManually) {
             $this->nomor_tahun = SopNumberService::resolveYearFromDate($value);
+            $this->resetErrorBag('nomor_urut');
+            $this->validateManualNomorUrutNotTaken();
         }
         $this->dispatch('preview-updated');
     }
@@ -422,6 +438,8 @@ class Wizard extends Component
         }
 
         $this->nomorTahunEditedManually = true;
+        $this->resetErrorBag('nomor_urut');
+        $this->validateManualNomorUrutNotTaken();
         $this->dispatch('preview-updated');
     }
 
@@ -434,7 +452,110 @@ class Wizard extends Component
         $this->nomorTahunEditedManually = false;
         $this->nomor_tahun = SopNumberService::resolveYearFromDate($this->tgl_pembuatan);
         $this->resetErrorBag('nomor_tahun');
+        $this->validateManualNomorUrutNotTaken();
         $this->dispatch('preview-updated');
+    }
+
+    public function selectModeNomorUrut(string $mode): void
+    {
+        if ($this->isNumberLocked) {
+            $this->mode_nomor_urut = $this->sop->nomor_urut !== null ? 'manual' : 'otomatis';
+            $this->nomor_urut = $this->sop->nomor_urut !== null ? (int) $this->sop->nomor_urut : null;
+            $this->addError('nomor_urut', 'Terkunci karena nomor SOP sudah ditetapkan. Bila keliru, duplikat SOP lalu perbaiki.');
+
+            return;
+        }
+
+        $this->mode_nomor_urut = $mode === 'manual' ? 'manual' : 'otomatis';
+        if ($this->mode_nomor_urut === 'otomatis') {
+            $this->nomor_urut = null;
+            $this->resetErrorBag('nomor_urut');
+        } else {
+            $this->validateManualNomorUrutNotTaken();
+        }
+        $this->dispatch('preview-updated');
+    }
+
+    public function updatedModeNomorUrut($value): void
+    {
+        $this->selectModeNomorUrut((string) $value);
+    }
+
+    public function updatedNomorUrut($value): void
+    {
+        if ($this->isNumberLocked) {
+            $this->nomor_urut = $this->sop->nomor_urut !== null ? (int) $this->sop->nomor_urut : null;
+            $this->addError('nomor_urut', 'Terkunci karena nomor SOP sudah ditetapkan. Bila keliru, duplikat SOP lalu perbaiki.');
+
+            return;
+        }
+
+        if ($value !== '' && $value !== null) {
+            $this->mode_nomor_urut = 'manual';
+        }
+
+        $this->resetErrorBag('nomor_urut');
+        $this->validateManualNomorUrutNotTaken();
+        $this->dispatch('preview-updated');
+    }
+
+    /**
+     * @return array{tahun: int, kode: string}
+     */
+    protected function resolveDraftNumberTarget(): array
+    {
+        $tempSop = clone $this->sop;
+        $tempSop->kategori = $this->kategori ?: 'reguler';
+        $tempSop->team_id = $this->kategori === 'inovasi' ? null : ($this->team_id ? (int) $this->team_id : null);
+        $tempSop->nomor_kode = null;
+        $tempSop->unsetRelation('team');
+        $tempSop->tgl_pembuatan = $this->tgl_pembuatan ?: null;
+        $tempSop->nomor_tahun = ! empty($this->nomor_tahun)
+            ? (int) $this->nomor_tahun
+            : SopNumberService::resolveYearFromDate($this->tgl_pembuatan);
+
+        return [
+            'tahun' => SopNumberService::resolveYear($tempSop),
+            'kode' => SopNumberService::resolveCodeForSop($tempSop, false),
+        ];
+    }
+
+    protected function validateManualNomorUrutNotTaken(): bool
+    {
+        if ($this->isNumberLocked || $this->mode_nomor_urut !== 'manual') {
+            return true;
+        }
+
+        if ($this->nomor_urut === '' || $this->nomor_urut === null || ! is_numeric($this->nomor_urut)) {
+            return true;
+        }
+
+        $urut = (int) $this->nomor_urut;
+        if ($urut < 1 || $urut > 999) {
+            return true;
+        }
+
+        $target = $this->resolveDraftNumberTarget();
+        $conflict = SopNumberService::findConflict(
+            $target['tahun'],
+            $target['kode'],
+            $urut,
+            $this->sop->exists ? $this->sop->id : null
+        );
+
+        if (! $conflict) {
+            return true;
+        }
+
+        $urutStr = str_pad((string) $urut, 2, '0', STR_PAD_LEFT);
+        $conflictName = trim((string) ($conflict->nama_sop ?: 'SOP lain'));
+        $trashNote = $conflict->trashed() ? ' (di Kotak Sampah)' : '';
+        $this->addError(
+            'nomor_urut',
+            "Nomor urut {$urutStr} ({$target['kode']}/{$target['tahun']}) sudah dipakai oleh \"{$conflictName}\"{$trashNote}."
+        );
+
+        return false;
     }
 
     public function mount(Sop $sop): void
@@ -480,6 +601,8 @@ class Wizard extends Component
             }
         }
         $this->nomor_sop = (string) ($sop->nomor_sop ?? '');
+        $this->nomor_urut = $sop->nomor_urut !== null ? (int) $sop->nomor_urut : null;
+        $this->mode_nomor_urut = $this->nomor_urut !== null ? 'manual' : 'otomatis';
         $this->revisi_dasar = (int) ($sop->revisi_dasar ?? 0);
         $this->pernah_revisi = $this->revisi_dasar > 0 ? 'sudah' : 'belum';
         $this->nama_sop = (string) ($sop->nama_sop ?? '');
@@ -521,7 +644,7 @@ class Wizard extends Component
         // Data Langkah 2 (Pelaksana)
         $dbExecutors = $sop->executors()->orderBy('urutan')->get();
         if ($dbExecutors->isNotEmpty()) {
-            $this->executors = $dbExecutors->map(fn($e) => [
+            $this->executors = $dbExecutors->map(fn ($e) => [
                 'id' => $e->id,
                 'nama' => $e->nama,
             ])->toArray();
@@ -534,7 +657,7 @@ class Wizard extends Component
         // Data Langkah 3 (Aktivitas)
         $dbActivities = $sop->activities()->orderBy('urutan')->get();
         if ($dbActivities->isNotEmpty()) {
-            $this->activities = $dbActivities->map(fn($a) => [
+            $this->activities = $dbActivities->map(fn ($a) => [
                 'id' => $a->id,
                 'temp_id' => (string) $a->id,
                 'uraian' => $a->uraian ?? '',
@@ -694,8 +817,8 @@ class Wizard extends Component
     protected function cleanList(array $list): array
     {
         return array_values(array_filter(
-            array_map(fn($item) => trim((string) $item), $list),
-            fn($item) => $item !== ''
+            array_map(fn ($item) => trim((string) $item), $list),
+            fn ($item) => $item !== ''
         ));
     }
 
@@ -772,6 +895,28 @@ class Wizard extends Component
             $updatePayload['nomor_tahun'] = ($this->nomorTahunEditedManually && ! empty($this->nomor_tahun))
                 ? (int) $this->nomor_tahun
                 : (! empty($this->tgl_pembuatan) ? SopNumberService::resolveYearFromDate($this->tgl_pembuatan) : null);
+
+            if ($this->mode_nomor_urut === 'manual') {
+                if (is_numeric($this->nomor_urut) && (int) $this->nomor_urut >= 1 && (int) $this->nomor_urut <= 999) {
+                    $this->resetErrorBag('nomor_urut');
+                    if (! $this->validateManualNomorUrutNotTaken()) {
+                        if (! $isAuto) {
+                            return false;
+                        }
+                    } else {
+                        $target = $this->resolveDraftNumberTarget();
+                        $updatePayload['nomor_urut'] = (int) $this->nomor_urut;
+                        $updatePayload['nomor_kode'] = $target['kode'];
+                        $updatePayload['nomor_tahun'] = $target['tahun'];
+                    }
+                }
+            } else {
+                if ($this->sop->nomor_urut !== null) {
+                    $updatePayload['nomor_sop'] = null;
+                }
+                $updatePayload['nomor_urut'] = null;
+                $updatePayload['nomor_kode'] = null;
+            }
         } elseif (! $this->isTeamLocked && ($this->kategori === 'inovasi' || $this->sop->isInovasi())) {
             $updatePayload['owner_team_id'] = $this->owner_team_id;
         }
@@ -838,7 +983,7 @@ class Wizard extends Component
         }
 
         // Cek duplikasi (case-insensitive)
-        $existing = array_map(fn($e) => strtolower(trim($e['nama'] ?? '')), $this->executors);
+        $existing = array_map(fn ($e) => strtolower(trim($e['nama'] ?? '')), $this->executors);
         if (in_array(strtolower($cleanName), $existing, true)) {
             return;
         }
@@ -1023,7 +1168,7 @@ class Wizard extends Component
 
     public function addActivity(?int $afterIndex = null): void
     {
-        $newTempId = 'temp_' . uniqid();
+        $newTempId = 'temp_'.uniqid();
         $firstExecutorId = $this->executors[0]['id'] ?? null;
 
         $newActivity = [
@@ -1062,7 +1207,7 @@ class Wizard extends Component
 
         $copy = $this->activities[$index];
         $copy['id'] = null;
-        $copy['temp_id'] = 'temp_' . uniqid();
+        $copy['temp_id'] = 'temp_'.uniqid();
 
         foreach (['input', 'waktu', 'output', 'keterangan'] as $mbKey) {
             if (! isset($copy[$mbKey]) || $copy[$mbKey] === null || trim((string) $copy[$mbKey]) === '-') {
@@ -1173,9 +1318,9 @@ class Wizard extends Component
         $firstExec = $this->executors[0]['id'] ?? $this->executors[0]['temp_id'] ?? null;
         $secondExec = $this->executors[1]['id'] ?? $this->executors[1]['temp_id'] ?? $firstExec;
 
-        $t1 = 'temp_' . uniqid('act_');
-        $t2 = 'temp_' . uniqid('act_');
-        $t3 = 'temp_' . uniqid('act_');
+        $t1 = 'temp_'.uniqid('act_');
+        $t2 = 'temp_'.uniqid('act_');
+        $t3 = 'temp_'.uniqid('act_');
 
         $this->activities = [
             [
@@ -1558,6 +1703,23 @@ class Wizard extends Component
         if ($this->pernah_revisi === 'sudah' && (! is_numeric($this->revisi_dasar) || (int) $this->revisi_dasar < 1 || (int) $this->revisi_dasar > 99)) {
             $issues[] = 'Jumlah revisi sebelumnya harus bilangan bulat antara 1 sampai 99.';
         }
+        if (! $this->isNumberLocked && $this->mode_nomor_urut === 'manual') {
+            if ($this->nomor_urut === '' || $this->nomor_urut === null || ! is_numeric($this->nomor_urut) || (int) $this->nomor_urut < 1 || (int) $this->nomor_urut > 999) {
+                $issues[] = 'Nomor urut SOP manual harus diisi antara 1 sampai 999.';
+            } else {
+                $target = $this->resolveDraftNumberTarget();
+                $conflict = SopNumberService::findConflict(
+                    $target['tahun'],
+                    $target['kode'],
+                    (int) $this->nomor_urut,
+                    $this->sop->exists ? $this->sop->id : null
+                );
+                if ($conflict) {
+                    $urutStr = str_pad((string) ((int) $this->nomor_urut), 2, '0', STR_PAD_LEFT);
+                    $issues[] = "Nomor urut {$urutStr} ({$target['kode']}/{$target['tahun']}) sudah dipakai oleh SOP lain.";
+                }
+            }
+        }
         if (trim($this->pengesah_jabatan) === '') {
             $issues[] = 'Jabatan pengesah belum diisi.';
         }
@@ -1569,7 +1731,7 @@ class Wizard extends Component
         }
 
         $checkList = function ($arr, $label) use (&$issues) {
-            $filtered = array_filter($arr, fn($x) => trim((string) $x) !== '');
+            $filtered = array_filter($arr, fn ($x) => trim((string) $x) !== '');
             if (empty($filtered)) {
                 $issues[] = "{$label} minimal memiliki 1 butir isian.";
             }
@@ -1616,7 +1778,7 @@ class Wizard extends Component
     public function getExecutorIssues(): array
     {
         $issues = [];
-        $validExecs = array_filter($this->executors, fn($e) => trim($e['nama'] ?? '') !== '');
+        $validExecs = array_filter($this->executors, fn ($e) => trim($e['nama'] ?? '') !== '');
         if (empty($validExecs)) {
             $issues[] = 'Minimal harus ada 1 pelaksana.';
 
@@ -1792,7 +1954,7 @@ class Wizard extends Component
         if ($this->step === 1) {
             $emptyLists = $this->getEmptyOptionalCoverLists();
             $sopKey = (string) ($this->sop->id ?? 'new');
-            $isSkipped = ! empty($this->skipEmptyCoverPrompt[$sopKey]) || session()->get('skip_empty_cover_' . $sopKey, false);
+            $isSkipped = ! empty($this->skipEmptyCoverPrompt[$sopKey]) || session()->get('skip_empty_cover_'.$sopKey, false);
 
             if (! empty($emptyLists) && ! $isSkipped) {
                 $this->showEmptyCoverModal = true;
@@ -1861,7 +2023,7 @@ class Wizard extends Component
         $sopKey = (string) ($this->sop->id ?? 'new');
         if ($this->dontAskAgainForThisSop) {
             $this->skipEmptyCoverPrompt[$sopKey] = true;
-            session()->put('skip_empty_cover_' . $sopKey, true);
+            session()->put('skip_empty_cover_'.$sopKey, true);
         }
 
         $this->showEmptyCoverModal = false;
@@ -1980,9 +2142,32 @@ class Wizard extends Component
             ]);
         }
 
-        // Update status ke final, tetapkan nomor SOP otomatis, dan catat revisi dalam satu transaksi
+        // Update status ke final, tetapkan nomor SOP (manual atau otomatis), dan catat revisi
         // Penomoran punya transaksi sendiri, jalankan di luar transaksi finalisasi
-        SopNumberService::assignIfNeeded($this->sop);
+        if (! $this->isNumberLocked && $this->mode_nomor_urut === 'manual') {
+            $target = $this->resolveDraftNumberTarget();
+            $conflict = SopNumberService::assignManual(
+                $this->sop,
+                (int) $this->nomor_urut,
+                $target['tahun'],
+                $target['kode']
+            );
+
+            if ($conflict) {
+                $urutStr = str_pad((string) ((int) $this->nomor_urut), 2, '0', STR_PAD_LEFT);
+                $conflictName = trim((string) ($conflict->nama_sop ?: 'SOP lain'));
+                $trashNote = $conflict->trashed() ? ' (di Kotak Sampah)' : '';
+                $msg = "Nomor urut {$urutStr} ({$target['kode']}/{$target['tahun']}) sudah dipakai oleh \"{$conflictName}\"{$trashNote}.";
+                $this->addError('nomor_urut', $msg);
+                $this->toastMessage = $msg;
+                $this->showSuccessToast = false;
+                $this->dispatch('show-toast', message: $msg);
+
+                return;
+            }
+        } else {
+            SopNumberService::assignIfNeeded($this->sop);
+        }
 
         try {
             $committed = $this->runWithOptimisticLock(function (): void {
@@ -2000,7 +2185,7 @@ class Wizard extends Component
                 SopRevisionService::record($this->sop, 'finalized', 'SOP difinalkan', Auth::user());
             }, releaseLock: true);
         } catch (\Throwable $e) {
-            Log::error('FINALIZE gagal: ' . get_class($e) . ' | ' . $e->getMessage());
+            Log::error('FINALIZE gagal: '.get_class($e).' | '.$e->getMessage());
             throw $e;
         }
 
@@ -2064,7 +2249,7 @@ class Wizard extends Component
                 SopRevisionService::record($this->sop, 'revised', $this->catatanRevisi, Auth::user());
             }, releaseLock: true);
         } catch (\Throwable $e) {
-            Log::error('FINALIZE REVISI gagal: ' . get_class($e) . ' | ' . $e->getMessage());
+            Log::error('FINALIZE REVISI gagal: '.get_class($e).' | '.$e->getMessage());
             throw $e;
         }
 
@@ -2143,17 +2328,41 @@ class Wizard extends Component
         if (! $this->isNumberLocked) {
             $tempSop->kategori = $this->kategori ?: 'reguler';
             $tempSop->team_id = $this->kategori === 'inovasi' ? null : ($this->team_id ? (int) $this->team_id : null);
+            $tempSop->nomor_kode = null;
             $tempSop->unsetRelation('team');
             $tempSop->tgl_pembuatan = $this->tgl_pembuatan ?: null;
             $tempSop->nomor_tahun = ! empty($this->nomor_tahun)
                 ? (int) $this->nomor_tahun
                 : SopNumberService::resolveYearFromDate($this->tgl_pembuatan);
+            $tempSop->nomor_urut = ($this->mode_nomor_urut === 'manual' && is_numeric($this->nomor_urut) && (int) $this->nomor_urut >= 1)
+                ? (int) $this->nomor_urut
+                : null;
             $tempSop->revisi_dasar = $this->pernah_revisi === 'sudah'
                 ? max(0, (int) $this->revisi_dasar)
                 : 0;
         }
 
         return SopNumberService::format($tempSop);
+    }
+
+    /**
+     * @return array{tahun: int, kode: string, used: array<int, int>, next_auto: int}
+     */
+    public function getUsedNumbersInfoProperty(): array
+    {
+        $target = $this->resolveDraftNumberTarget();
+        $summary = SopNumberService::usedNumbersSummary(
+            $target['tahun'],
+            $target['kode'],
+            $this->sop->exists ? $this->sop->id : null
+        );
+
+        return [
+            'tahun' => $target['tahun'],
+            'kode' => $target['kode'],
+            'used' => $summary['used'],
+            'next_auto' => $summary['next_auto'],
+        ];
     }
 
     public function getCoverDataProperty(): array
@@ -2232,7 +2441,7 @@ class Wizard extends Component
 
     public function getExecutorsDataProperty(): array
     {
-        return array_map(fn($e) => $e['nama'], $this->executors);
+        return array_map(fn ($e) => $e['nama'], $this->executors);
     }
 
     private function computeDataHash(): string
@@ -2308,6 +2517,7 @@ class Wizard extends Component
             'isAllValid' => empty($coverIssues) && empty($executorIssues) && empty($activityIssues),
             'canFillSampleActivities' => $this->canFillSampleActivities,
             'nomorSopFormat' => Setting::get('nomor_sop_format', 'SOP-0-01/1903/2026'),
+            'usedNumbersInfo' => $this->step === 1 ? $this->usedNumbersInfo : null,
         ]);
     }
 }

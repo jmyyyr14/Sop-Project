@@ -161,16 +161,184 @@ class SopNumberService
     }
 
     /**
+     * Cari SOP lain (termasuk di Kotak Sampah) yang sudah memakai (tahun, kode, nomor_urut).
+     */
+    public static function findConflict(int $tahun, string $kode, int $nomorUrut, ?int $excludeSopId = null): ?Sop
+    {
+        return Sop::withoutGlobalScopes()
+            ->withTrashed()
+            ->where('nomor_tahun', $tahun)
+            ->where('nomor_kode', $kode)
+            ->where('nomor_urut', $nomorUrut)
+            ->when($excludeSopId !== null, fn($q) => $q->where('id', '!=', $excludeSopId))
+            ->first();
+    }
+
+    /**
+     * Ringkasan nomor urut yang sudah terpakai untuk (tahun, kode) dan nomor otomatis berikutnya.
+     *
+     * @return array{used: array<int, int>, next_auto: int}
+     */
+    public static function usedNumbersSummary(int $tahun, string $kode, ?int $excludeSopId = null): array
+    {
+        self::ensureSchemaExists();
+
+        $used = DB::table('sops')
+            ->where('nomor_tahun', $tahun)
+            ->where('nomor_kode', $kode)
+            ->whereNotNull('nomor_urut')
+            ->when($excludeSopId !== null, fn($q) => $q->where('id', '!=', $excludeSopId))
+            ->orderBy('nomor_urut')
+            ->pluck('nomor_urut')
+            ->map(fn($v) => (int) $v)
+            ->unique()
+            ->values()
+            ->all();
+
+        $counter = DB::table('sop_nomor_urut')
+            ->where('tahun', $tahun)
+            ->where('kode', $kode)
+            ->first();
+
+        $maxInSops = ! empty($used) ? max($used) : 0;
+        $nextAuto = max((int) ($counter->terakhir ?? 0), $maxInSops) + 1;
+
+        return [
+            'used' => $used,
+            'next_auto' => $nextAuto,
+        ];
+    }
+
+    /**
+     * Tetapkan nomor urut manual secara atomik dan sinkronkan counter sop_nomor_urut.
+     * Mengembalikan SOP yang bentrok jika nomor sudah dipakai, atau null jika berhasil.
+     */
+    public static function assignManual(Sop $sop, int $nomorUrut, ?int $tahun = null, ?string $kode = null): ?Sop
+    {
+        self::ensureSchemaExists();
+
+        return DB::transaction(function () use ($sop, $nomorUrut, $tahun, $kode): ?Sop {
+            $resolvedTahun = $tahun ?: self::resolveYear($sop);
+            $resolvedKode = ($kode !== null && trim($kode) !== '')
+                ? trim($kode)
+                : self::resolveCodeForSop($sop, false);
+
+            $conflict = Sop::withoutGlobalScopes()
+                ->withTrashed()
+                ->where('nomor_tahun', $resolvedTahun)
+                ->where('nomor_kode', $resolvedKode)
+                ->where('nomor_urut', $nomorUrut)
+                ->when($sop->exists, fn($q) => $q->where('id', '!=', $sop->id))
+                ->lockForUpdate()
+                ->first();
+
+            if ($conflict) {
+                return $conflict;
+            }
+
+            $maxInSops = (int) DB::table('sops')
+                ->where('nomor_tahun', $resolvedTahun)
+                ->where('nomor_kode', $resolvedKode)
+                ->max('nomor_urut');
+
+            $counter = DB::table('sop_nomor_urut')
+                ->where('tahun', $resolvedTahun)
+                ->where('kode', $resolvedKode)
+                ->lockForUpdate()
+                ->first();
+
+            $newTerakhir = max((int) ($counter->terakhir ?? 0), $maxInSops, $nomorUrut);
+
+            if (! $counter) {
+                DB::table('sop_nomor_urut')->insertOrIgnore([
+                    'tahun' => $resolvedTahun,
+                    'kode' => $resolvedKode,
+                    'terakhir' => $newTerakhir,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('sop_nomor_urut')
+                    ->where('tahun', $resolvedTahun)
+                    ->where('kode', $resolvedKode)
+                    ->update([
+                        'terakhir' => $newTerakhir,
+                        'updated_at' => now(),
+                    ]);
+            }
+
+            $sop->nomor_urut = $nomorUrut;
+            $sop->nomor_tahun = $resolvedTahun;
+            $sop->nomor_kode = $resolvedKode;
+
+            if ($sop->exists) {
+                $sop->save();
+            }
+
+            self::refreshNomorSop($sop);
+
+            return null;
+        });
+    }
+
+    /**
      * Tetapkan nomor_urut, nomor_tahun, dan nomor_kode per (tahun, kode) saat SOP difinalkan.
-     * Bila nomor_urut sudah ada atau SOP lama bernomor manual, tidak berbuat apa-apa.
+     * Bila nomor_urut sudah ada, sinkronkan counter dan perbarui nomor_sop; bila SOP lama bernomor manual, tidak berbuat apa-apa.
      */
     public static function assignIfNeeded(Sop $sop): void
     {
-        if ($sop->nomor_urut !== null) {
+        if (self::isLegacyManual($sop)) {
             return;
         }
 
-        if (self::isLegacyManual($sop)) {
+        if ($sop->nomor_urut !== null) {
+            self::ensureSchemaExists();
+
+            DB::transaction(function () use ($sop): void {
+                $tahun = self::resolveYear($sop);
+                $kode = self::resolveCodeForSop($sop, false);
+                $urut = (int) $sop->nomor_urut;
+
+                $counter = DB::table('sop_nomor_urut')
+                    ->where('tahun', $tahun)
+                    ->where('kode', $kode)
+                    ->lockForUpdate()
+                    ->first();
+
+                $maxInSops = (int) DB::table('sops')
+                    ->where('nomor_tahun', $tahun)
+                    ->where('nomor_kode', $kode)
+                    ->max('nomor_urut');
+
+                $newTerakhir = max((int) ($counter->terakhir ?? 0), $maxInSops, $urut);
+
+                if (! $counter) {
+                    DB::table('sop_nomor_urut')->insertOrIgnore([
+                        'tahun' => $tahun,
+                        'kode' => $kode,
+                        'terakhir' => $newTerakhir,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                } elseif ((int) $counter->terakhir < $newTerakhir) {
+                    DB::table('sop_nomor_urut')
+                        ->where('tahun', $tahun)
+                        ->where('kode', $kode)
+                        ->update([
+                            'terakhir' => $newTerakhir,
+                            'updated_at' => now(),
+                        ]);
+                }
+
+                $sop->nomor_tahun = $tahun;
+                $sop->nomor_kode = $kode;
+                if ($sop->exists) {
+                    $sop->save();
+                }
+
+                self::refreshNomorSop($sop);
+            });
+
             return;
         }
 
