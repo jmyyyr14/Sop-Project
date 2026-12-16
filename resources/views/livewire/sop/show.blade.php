@@ -86,7 +86,7 @@
             $currentUser = auth()->user();
             $isOtherTeamReadOnly = $currentUser instanceof \App\Models\User
                 && $currentUser->isTim()
-                && (int) $sop->owner_team_id !== (int) $currentUser->team_id;
+                && ! $currentUser->belongsToTeam($sop->owner_team_id);
             $ownerTeamLabel = $sop->ownerTeam?->nama ?: ($sop->team?->nama ?: ($headerTim ?: 'Tim Lain'));
         @endphp
 

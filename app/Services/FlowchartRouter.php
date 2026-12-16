@@ -353,7 +353,9 @@ class FlowchartRouter
                 $rowStartY[$localIdx] = $cumY;
                 $cumY += $rowH;
 
-                $w = min(24.0, max(12.0, $colWidth - 6.0));
+                $w = ($shapeType === 'decision')
+                    ? min(22.0, max(12.0, $colWidth - 9.0))
+                    : min(24.0, max(12.0, $colWidth - 6.0));
                 $h = match ($shapeType) {
                     'process' => 11.0,
                     'decision' => 14.0,
@@ -759,7 +761,8 @@ class FlowchartRouter
                 $req['tgt_idx'],
                 $req['branch'],
                 $colWidth,
-                $offset
+                $offset,
+                $numExecutors
             );
         }
 
@@ -936,7 +939,7 @@ class FlowchartRouter
         }
 
         // 10. Collision-Based Label Placement (Requirement 5)
-        $this->placeAllBranchLabels($rows, $pendingLabels);
+        $this->placeAllBranchLabels($rows, $pendingLabels, $colWidth, $offset, $numExecutors);
 
         // Sort per-row arrows by source row index so tests inspecting arrows[0] see them in source order
         foreach ($rows as &$rItem) {
@@ -987,8 +990,10 @@ class FlowchartRouter
         int $tgtIdx,
         array $branch,
         float $colWidth,
-        float $offset
+        float $offset,
+        ?int $numExecutors = null
     ): void {
+        $numExecutors ??= max(1, (int) round(self::TOTAL_EXECUTOR_WIDTH_MM / max(1.0, $colWidth)));
         $src = &$rows[$srcIdx];
         $tgt = &$rows[$tgtIdx];
 
@@ -1082,7 +1087,7 @@ class FlowchartRouter
                     $pts = $cand['points'];
                     $kindRank = $cand['kind_rank']; // 1=Straight, 2=L, 3=Z, 4=FullCorridor
 
-                    if (! $this->isPolylineValid($pts, $srcPort, $tgtPort, $srcIdx, $tgtIdx, $isConnectorTarget, $rows, $rowStartY, $placedPaths)) {
+                    if (! $this->isPolylineValid($pts, $srcPort, $tgtPort, $srcIdx, $tgtIdx, $isConnectorTarget, $rows, $rowStartY, $placedPaths, $colWidth, $offset, $numExecutors)) {
                         continue;
                     }
 
@@ -1401,40 +1406,46 @@ class FlowchartRouter
         ?array $srcShape = null,
         ?string $srcPort = null
     ): float {
-        $offsetMm = 3.0 + ($slot * self::CORRIDOR_SPACING_MM);
+        $colLeft = $offset + ($tgtCol * $colWidth);
+        $colRight = $offset + (($tgtCol + 1) * $colWidth);
+        $borderMargin = 1.2;
         $minEntryTotal = self::MIN_SEGMENT_MM + self::ARROW_LENGTH_MM; // 3.0 + 2.4 = 5.4mm
+        $tightMinEntry = self::ARROW_LENGTH_MM + 0.6; // 3.0mm fallback when column is narrow
 
         if ($corridorSide === 'left') {
-            $xCorridor = $offset + ($tgtCol * $colWidth) + $offsetMm;
-            $maxAllowedX = $tgtShape['left'] - $minEntryTotal - ($slot * self::CORRIDOR_SPACING_MM);
-            if ($xCorridor > $maxAllowedX) {
-                $xCorridor = $maxAllowedX;
+            $ideal = $tgtShape['left'] - $minEntryTotal - ($slot * self::CORRIDOR_SPACING_MM);
+            $colBased = $colLeft + $borderMargin + ($slot * self::CORRIDOR_SPACING_MM);
+            $xCorridor = min($ideal, $colBased);
+
+            // Never cross left column border into previous column / Uraian Kegiatan
+            $hardLeft = $colLeft + $borderMargin;
+            if ($xCorridor < $hardLeft) {
+                $xCorridor = min($tgtShape['left'] - $tightMinEntry, $hardLeft + ($slot * self::CORRIDOR_SPACING_MM));
+                $xCorridor = max($hardLeft, $xCorridor);
             }
         } else {
-            $xCorridor = $offset + (($tgtCol + 1) * $colWidth) - $offsetMm;
-            $minAllowedX = $tgtShape['right'] + $minEntryTotal + ($slot * self::CORRIDOR_SPACING_MM);
-            if ($xCorridor < $minAllowedX) {
-                $xCorridor = $minAllowedX;
+            $ideal = $tgtShape['right'] + $minEntryTotal + ($slot * self::CORRIDOR_SPACING_MM);
+            $colBased = $colRight - $borderMargin - ($slot * self::CORRIDOR_SPACING_MM);
+            $xCorridor = max($ideal, $colBased);
+
+            // Never cross right column border into adjacent column / outside grid
+            $hardRight = $colRight - $borderMargin;
+            if ($xCorridor > $hardRight) {
+                $xCorridor = max($tgtShape['right'] + $tightMinEntry, $hardRight - ($slot * self::CORRIDOR_SPACING_MM));
+                $xCorridor = min($hardRight, $xCorridor);
             }
         }
 
         if ($srcShape !== null && ($srcPort === 'left' || $srcPort === 'right')) {
             $xPort = (float) $srcShape[$srcPort];
-            if ($srcPort === 'left' && $xCorridor > $xPort - 3.5) {
-                $xCorridor = $xPort - 3.5 - ($slot * self::CORRIDOR_SPACING_MM);
-            } elseif ($srcPort === 'right' && $xCorridor < $xPort + 3.5) {
-                $xCorridor = $xPort + 3.5 + ($slot * self::CORRIDOR_SPACING_MM);
+            if ($srcPort === 'left' && $xCorridor > $xPort - 3.0) {
+                $xCorridor = max($colLeft + $borderMargin, $xPort - 3.0 - ($slot * self::CORRIDOR_SPACING_MM));
+            } elseif ($srcPort === 'right' && $xCorridor < $xPort + 3.0) {
+                $xCorridor = min($colRight - $borderMargin, $xPort + 3.0 + ($slot * self::CORRIDOR_SPACING_MM));
             }
         }
 
-        // Avoid coinciding with column border
-        $rel = ($xCorridor - $offset) / max(1.0, $colWidth);
-        $nearestBorderDist = abs($rel - round($rel)) * $colWidth;
-        if ($nearestBorderDist < 0.5) {
-            $xCorridor += ($corridorSide === 'left') ? -0.7 : 0.7;
-        }
-
-        return $xCorridor;
+        return max($colLeft + $borderMargin, min($colRight - $borderMargin, $xCorridor));
     }
 
     /**
@@ -1453,7 +1464,10 @@ class FlowchartRouter
         bool $isConnectorTarget,
         array $rows,
         array $rowStartY,
-        array $placedPaths
+        array $placedPaths,
+        ?float $colWidth = null,
+        float $offset = 0.0,
+        ?int $numExecutors = null
     ): bool {
         $n = count($pts);
         if ($n < 2) {
@@ -1461,6 +1475,17 @@ class FlowchartRouter
         }
 
         $numSegs = $n - 1;
+
+        // 0. Keep all polyline points strictly inside the executor grid bounds
+        if ($colWidth !== null && $numExecutors !== null) {
+            $gridMinX = $offset + 0.8;
+            $gridMaxX = $offset + ($numExecutors * $colWidth) - 0.8;
+            foreach ($pts as $pt) {
+                if ((float) $pt['x'] < $gridMinX || (float) $pt['x'] > $gridMaxX) {
+                    return false;
+                }
+            }
+        }
 
         // 1. Check first segment exit direction from srcPort
         $dx0 = $pts[1]['x'] - $pts[0]['x'];
@@ -1490,7 +1515,7 @@ class FlowchartRouter
             return false;
         }
 
-        // 3. Check segment lengths (Requirement 3b & 4: no segment < 3mm; last segment after a turn >= 3mm + 2.4mm arrowhead for L-route or horizontal entry)
+        // 3. Check segment lengths (Requirement 3b & 4: no segment < 3mm; last segment after a turn >= 3mm + 2.4mm arrowhead for L-route or horizontal entry, adapted to in-column space)
         for ($i = 0; $i < $numSegs; $i++) {
             $len = hypot($pts[$i + 1]['x'] - $pts[$i]['x'], $pts[$i + 1]['y'] - $pts[$i]['y']);
             if ($numSegs > 1 && $i === $numSegs - 1) {
@@ -1498,6 +1523,16 @@ class FlowchartRouter
                 $minLast = ($isConnectorTarget || ! $isSideEntryOrL)
                     ? (self::MIN_SEGMENT_MM - 0.05)
                     : (self::MIN_SEGMENT_MM + self::ARROW_LENGTH_MM - 0.05);
+
+                if (! $isConnectorTarget && ($tgtPort === 'left' || $tgtPort === 'right') && $colWidth !== null && isset($rows[$tgtIdx]['shape'])) {
+                    $tgtCol = (int) ($rows[$tgtIdx]['col'] ?? 0);
+                    $tgtS = $rows[$tgtIdx]['shape'];
+                    $avail = ($tgtPort === 'left')
+                        ? ((float) $tgtS['left'] - ($offset + ($tgtCol * $colWidth) + 1.2))
+                        : (($offset + (($tgtCol + 1) * $colWidth) - 1.2) - (float) $tgtS['right']);
+                    $minLast = min($minLast, max(self::ARROW_LENGTH_MM + 0.5, $avail) - 0.05);
+                }
+
                 if ($len < $minLast) {
                     return false;
                 }
@@ -2065,8 +2100,13 @@ class FlowchartRouter
     /**
      * Place all branch labels ('Ya' / 'Tidak') using collision detection (Requirement 5).
      */
-    protected function placeAllBranchLabels(array &$rows, array $pendingLabels): void
-    {
+    protected function placeAllBranchLabels(
+        array &$rows,
+        array $pendingLabels,
+        ?float $colWidth = null,
+        float $offset = 0.0,
+        ?int $numExecutors = null
+    ): void {
         $pageWidth = (float) config('sop_layout.page_width_mm', 277.0);
 
         foreach ($pendingLabels as $rowIdx => $branchSpecs) {
@@ -2086,7 +2126,7 @@ class FlowchartRouter
                 $bestScore = PHP_INT_MAX;
 
                 foreach ($candidates as $cand) {
-                    $score = $this->scoreLabelCollision($cand, $row, $rowH, $pageWidth);
+                    $score = $this->scoreLabelCollision($cand, $row, $rowH, $pageWidth, $colWidth, $offset, $numExecutors);
                     if ($score === 0) {
                         $bestCandidate = $cand;
                         $bestScore = 0;
@@ -2118,7 +2158,7 @@ class FlowchartRouter
                                 continue;
                             }
 
-                            $sc = $this->scoreLabelCollision($nudged, $row, $rowH, $pageWidth);
+                            $sc = $this->scoreLabelCollision($nudged, $row, $rowH, $pageWidth, $colWidth, $offset, $numExecutors);
                             if ($sc < $bestScore) {
                                 $bestScore = $sc;
                                 $bestCandidate = $nudged;
@@ -2183,21 +2223,35 @@ class FlowchartRouter
                     'y' => $yAbove,
                     'anchor' => $anchor,
                 ],
-                // 2. Below horizontal line near port
+                // 2. Closer to diamond tip above line (fits narrow columns without hitting border)
+                [
+                    'text' => $text,
+                    'x' => $xPort + ($dirSign * 0.4),
+                    'y' => $yAbove - 0.5,
+                    'anchor' => $anchor,
+                ],
+                // 3. Below horizontal line near port
                 [
                     'text' => $text,
                     'x' => $xPort + ($dirSign * 1.0),
                     'y' => $yBelow,
                     'anchor' => $anchor,
                 ],
-                // 3. Shifted 1mm along first segment above line
+                // 4. Shifted further along first segment above line (clears border when crossing into next col)
+                [
+                    'text' => $text,
+                    'x' => $xPort + ($dirSign * min(6.0, abs($xTurn - $xPort) * 0.5)),
+                    'y' => $yAbove,
+                    'anchor' => $anchor,
+                ],
+                // 5. Shifted 2mm along first segment above line
                 [
                     'text' => $text,
                     'x' => $xPort + ($dirSign * 2.0),
                     'y' => $yAbove,
                     'anchor' => $anchor,
                 ],
-                // 4. Middle of second segment
+                // 6. Middle of second segment
                 [
                     'text' => $text,
                     'x' => $xPort + ($dirSign * min(4.0, abs($xTurn - $xPort) * 0.5)),
@@ -2238,13 +2292,30 @@ class FlowchartRouter
     /**
      * Score collisions for a label candidate (padding 0.6mm). Returns 0 if collision-free.
      */
-    protected function scoreLabelCollision(array $cand, array $row, float $rowH, float $pageWidth): int
-    {
+    protected function scoreLabelCollision(
+        array $cand,
+        array $row,
+        float $rowH,
+        float $pageWidth,
+        ?float $colWidth = null,
+        float $offset = 0.0,
+        ?int $numExecutors = null
+    ): int {
         $box = self::getLabelBoundingBox($cand);
         $score = 0;
 
         if ($box['left'] < 0.0 || $box['right'] > $pageWidth || $box['top'] < 0.0 || $box['bottom'] > $rowH) {
             $score += 1000;
+        }
+
+        if ($colWidth !== null && $numExecutors !== null) {
+            for ($k = 0; $k <= $numExecutors; $k++) {
+                $borderX = $offset + ($k * $colWidth);
+                if ($box['left'] < $borderX + 0.4 && $box['right'] > $borderX - 0.4) {
+                    $score += 250;
+                    break;
+                }
+            }
         }
 
         if (! empty($row['shape'])) {

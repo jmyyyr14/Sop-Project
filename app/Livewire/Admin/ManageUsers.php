@@ -2,6 +2,8 @@
 
 namespace App\Livewire\Admin;
 
+use App\Models\Sop;
+use App\Models\SopRevision;
 use App\Models\Team;
 use App\Models\User;
 use App\Support\TemporaryPassword;
@@ -39,7 +41,8 @@ class ManageUsers extends Component
 
     public string $createRole = 'tim';
 
-    public ?int $createTeamId = null;
+    /** @var array<int, int|string> */
+    public array $createTeamIds = [];
 
     // Edit modal
     public bool $showEditModal = false;
@@ -52,7 +55,8 @@ class ManageUsers extends Component
 
     public string $editRole = 'tim';
 
-    public ?int $editTeamId = null;
+    /** @var array<int, int|string> */
+    public array $editTeamIds = [];
 
     // Reset password modal
     public bool $showResetPasswordModal = false;
@@ -71,6 +75,15 @@ class ManageUsers extends Component
     public string $toggleTargetName = '';
 
     public bool $toggleTargetAktif = true;
+
+    // Delete inactive account modal
+    public bool $showDeleteModal = false;
+
+    public ?int $deleteTargetId = null;
+
+    public string $deleteTargetName = '';
+
+    public string $deleteTargetEmail = '';
 
     // One-time password result modal
     public bool $showPasswordResultModal = false;
@@ -121,21 +134,21 @@ class ManageUsers extends Component
     public function updatedCreateRole(string $value): void
     {
         if ($value !== 'tim') {
-            $this->createTeamId = null;
+            $this->createTeamIds = [];
         }
     }
 
     public function updatedEditRole(string $value): void
     {
         if ($value !== 'tim') {
-            $this->editTeamId = null;
+            $this->editTeamIds = [];
         }
     }
 
     public function openCreateModal(): void
     {
         Gate::authorize('admin');
-        $this->reset(['createName', 'createEmail', 'createTeamId']);
+        $this->reset(['createName', 'createEmail', 'createTeamIds']);
         $this->createRole = 'tim';
         $this->resetErrorBag();
         $this->showCreateModal = true;
@@ -147,17 +160,18 @@ class ManageUsers extends Component
 
         $this->createName = trim($this->createName);
         $this->createEmail = strtolower(trim($this->createEmail));
-        if ($this->createRole !== 'tim') {
-            $this->createTeamId = null;
-        }
+        $this->createTeamIds = $this->createRole === 'tim'
+            ? array_values(array_unique(array_filter(array_map('intval', $this->createTeamIds), fn (int $id) => $id > 0)))
+            : [];
 
         $validated = $this->validate([
             'createName' => ['required', 'string', 'max:255'],
             'createEmail' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
             'createRole' => ['required', Rule::in(['admin', 'pimpinan', 'tim'])],
-            'createTeamId' => $this->createRole === 'tim'
-                ? ['required', 'integer', Rule::exists('teams', 'id')]
-                : ['nullable'],
+            'createTeamIds' => $this->createRole === 'tim'
+                ? ['required', 'array', 'min:1']
+                : ['nullable', 'array'],
+            'createTeamIds.*' => ['integer', Rule::exists('teams', 'id')],
         ], [
             'createName.required' => 'Nama wajib diisi.',
             'createEmail.required' => 'Email wajib diisi.',
@@ -165,25 +179,29 @@ class ManageUsers extends Component
             'createEmail.unique' => 'Email sudah terdaftar.',
             'createRole.required' => 'Peran wajib dipilih.',
             'createRole.in' => 'Peran tidak valid.',
-            'createTeamId.required' => 'Tim kerja wajib dipilih untuk akun Pegawai.',
-            'createTeamId.exists' => 'Tim kerja tidak ditemukan.',
+            'createTeamIds.required' => 'Minimal 1 tim kerja wajib dipilih untuk akun Pegawai.',
+            'createTeamIds.min' => 'Minimal 1 tim kerja wajib dipilih untuk akun Pegawai.',
+            'createTeamIds.*.exists' => 'Tim kerja tidak ditemukan.',
         ]);
 
         $plainPassword = TemporaryPassword::generate(14);
+        $teamIds = $validated['createRole'] === 'tim' ? $validated['createTeamIds'] : [];
 
         $user = User::create([
             'name' => $validated['createName'],
             'email' => $validated['createEmail'],
             'password' => Hash::make($plainPassword),
             'role' => $validated['createRole'],
-            'team_id' => $validated['createRole'] === 'tim' ? $validated['createTeamId'] : null,
+            'team_id' => $teamIds[0] ?? null,
             'aktif' => true,
             'harus_ganti_password' => true,
             'email_verified_at' => now(),
         ]);
 
+        $user->syncTeams($teamIds);
+
         $this->showCreateModal = false;
-        $this->reset(['createName', 'createEmail', 'createTeamId']);
+        $this->reset(['createName', 'createEmail', 'createTeamIds']);
         $this->createRole = 'tim';
 
         $this->generatedPassword = $plainPassword;
@@ -199,12 +217,12 @@ class ManageUsers extends Component
     {
         Gate::authorize('admin');
 
-        $user = User::findOrFail($userId);
+        $user = User::with('teams:id')->findOrFail($userId);
         $this->editingUserId = $user->id;
         $this->editName = $user->name;
         $this->editEmail = $user->email;
         $this->editRole = $user->normalizedRole();
-        $this->editTeamId = $this->editRole === 'tim' ? $user->team_id : null;
+        $this->editTeamIds = $this->editRole === 'tim' ? $user->teamIds() : [];
 
         $this->resetErrorBag();
         $this->showEditModal = true;
@@ -222,17 +240,18 @@ class ManageUsers extends Component
 
         $this->editName = trim($this->editName);
         $this->editEmail = strtolower(trim($this->editEmail));
-        if ($this->editRole !== 'tim') {
-            $this->editTeamId = null;
-        }
+        $this->editTeamIds = $this->editRole === 'tim'
+            ? array_values(array_unique(array_filter(array_map('intval', $this->editTeamIds), fn (int $id) => $id > 0)))
+            : [];
 
         $validated = $this->validate([
             'editName' => ['required', 'string', 'max:255'],
             'editEmail' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($target->id)],
             'editRole' => ['required', Rule::in(['admin', 'pimpinan', 'tim'])],
-            'editTeamId' => $this->editRole === 'tim'
-                ? ['required', 'integer', Rule::exists('teams', 'id')]
-                : ['nullable'],
+            'editTeamIds' => $this->editRole === 'tim'
+                ? ['required', 'array', 'min:1']
+                : ['nullable', 'array'],
+            'editTeamIds.*' => ['integer', Rule::exists('teams', 'id')],
         ], [
             'editName.required' => 'Nama wajib diisi.',
             'editEmail.required' => 'Email wajib diisi.',
@@ -240,8 +259,9 @@ class ManageUsers extends Component
             'editEmail.unique' => 'Email sudah digunakan akun lain.',
             'editRole.required' => 'Peran wajib dipilih.',
             'editRole.in' => 'Peran tidak valid.',
-            'editTeamId.required' => 'Tim kerja wajib dipilih untuk akun Pegawai.',
-            'editTeamId.exists' => 'Tim kerja tidak ditemukan.',
+            'editTeamIds.required' => 'Minimal 1 tim kerja wajib dipilih untuk akun Pegawai.',
+            'editTeamIds.min' => 'Minimal 1 tim kerja wajib dipilih untuk akun Pegawai.',
+            'editTeamIds.*.exists' => 'Tim kerja tidak ditemukan.',
         ]);
 
         // Guardrail: minimal harus ada 1 admin aktif yang tersisa
@@ -263,15 +283,19 @@ class ManageUsers extends Component
             }
         }
 
+        $teamIds = $validated['editRole'] === 'tim' ? $validated['editTeamIds'] : [];
+
         $target->update([
             'name' => $validated['editName'],
             'email' => $validated['editEmail'],
             'role' => $validated['editRole'],
-            'team_id' => $validated['editRole'] === 'tim' ? $validated['editTeamId'] : null,
+            'team_id' => $teamIds[0] ?? null,
         ]);
 
+        $target->syncTeams($teamIds);
+
         $this->showEditModal = false;
-        $this->reset(['editingUserId', 'editName', 'editEmail', 'editTeamId']);
+        $this->reset(['editingUserId', 'editName', 'editEmail', 'editTeamIds']);
         $this->editRole = 'tim';
 
         session()->flash('status', "Data akun {$target->name} berhasil diperbarui.");
@@ -377,6 +401,67 @@ class ManageUsers extends Component
         );
     }
 
+    public function openDeleteModal(int $userId): void
+    {
+        Gate::authorize('admin');
+
+        $user = User::findOrFail($userId);
+        $this->deleteTargetId = $user->id;
+        $this->deleteTargetName = $user->name;
+        $this->deleteTargetEmail = $user->email;
+        $this->showDeleteModal = true;
+    }
+
+    public function confirmDeleteUser(): void
+    {
+        Gate::authorize('admin');
+
+        if (! $this->deleteTargetId) {
+            return;
+        }
+
+        $target = User::findOrFail($this->deleteTargetId);
+
+        if ($target->id === Auth::id()) {
+            $this->showDeleteModal = false;
+            $this->reset(['deleteTargetId', 'deleteTargetName', 'deleteTargetEmail']);
+            session()->flash('error', 'Anda tidak dapat menghapus akun Anda sendiri.');
+
+            return;
+        }
+
+        if ($target->aktif) {
+            $this->showDeleteModal = false;
+            $this->reset(['deleteTargetId', 'deleteTargetName', 'deleteTargetEmail']);
+            session()->flash('error', 'Nonaktifkan akun terlebih dahulu sebelum menghapus.');
+
+            return;
+        }
+
+        $hasSops = Sop::withoutGlobalScopes()->withTrashed()->where('user_id', $target->id)->exists();
+        $hasRevisions = SopRevision::withoutGlobalScopes()->where('user_id', $target->id)->exists();
+
+        if ($hasSops || $hasRevisions) {
+            $this->showDeleteModal = false;
+            $this->reset(['deleteTargetId', 'deleteTargetName', 'deleteTargetEmail']);
+            session()->flash(
+                'error',
+                'Akun ini sudah memiliki dokumen atau riwayat SOP sehingga tidak dapat dihapus permanen. Biarkan dalam status Nonaktif agar arsip SOP tetap terjaga.'
+            );
+
+            return;
+        }
+
+        $deletedName = $target->name;
+        $target->teams()->detach();
+        $target->delete();
+
+        $this->showDeleteModal = false;
+        $this->reset(['deleteTargetId', 'deleteTargetName', 'deleteTargetEmail']);
+
+        session()->flash('status', "Akun {$deletedName} berhasil dihapus permanen.");
+    }
+
     public function closePasswordResultModal(): void
     {
         Gate::authorize('admin');
@@ -394,7 +479,11 @@ class ManageUsers extends Component
         Gate::authorize('admin');
 
         $query = User::query()
-            ->with('team:id,nama')
+            ->with(['team:id,nama', 'teams:id,nama'])
+            ->withCount([
+                'sops' => fn ($q) => $q->withoutGlobalScopes()->withTrashed(),
+                'sopRevisions' => fn ($q) => $q->withoutGlobalScopes(),
+            ])
             ->when($this->search !== '', function ($q) {
                 $term = '%'.trim($this->search).'%';
                 $q->where(function ($sub) use ($term) {
@@ -409,7 +498,13 @@ class ManageUsers extends Component
                     $q->where('role', $this->filterRole);
                 }
             })
-            ->when($this->filterTeam !== '', fn ($q) => $q->where('team_id', (int) $this->filterTeam))
+            ->when($this->filterTeam !== '', function ($q) {
+                $tid = (int) $this->filterTeam;
+                $q->where(function ($sub) use ($tid) {
+                    $sub->where('team_id', $tid)
+                        ->orWhereHas('teams', fn ($tq) => $tq->where('teams.id', $tid));
+                });
+            })
             ->when($this->filterStatus !== '', function ($q) {
                 if ($this->filterStatus === 'aktif') {
                     $q->where('aktif', true);

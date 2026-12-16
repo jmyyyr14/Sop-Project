@@ -173,8 +173,19 @@
 
                             <td class="py-3.5 px-4 align-middle text-body">
                                 @if ($roleKey === 'tim')
-                                    @if ($user->team)
-                                        <span class="text-sm">{{ $user->team->nama }}</span>
+                                    @php
+                                        $assignedTeams = $user->teams->isNotEmpty()
+                                            ? $user->teams
+                                            : ($user->team ? collect([$user->team]) : collect());
+                                    @endphp
+                                    @if ($assignedTeams->isNotEmpty())
+                                        <div class="flex flex-wrap gap-1.5">
+                                            @foreach ($assignedTeams as $assignedTeam)
+                                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-surface-2 text-body border border-line">
+                                                    {{ $assignedTeam->nama }}
+                                                </span>
+                                            @endforeach
+                                        </div>
                                     @else
                                         <span class="text-xs font-medium text-warning-text">Belum dihubungkan</span>
                                     @endif
@@ -238,6 +249,30 @@
                                             {{ $user->aktif ? 'Nonaktifkan' : 'Aktifkan' }}
                                         </button>
                                     @endif
+
+                                    @if (!$user->aktif && !$isSelf)
+                                        @php
+                                            $hasSopHistory = ($user->sops_count ?? 0) > 0 || ($user->sop_revisions_count ?? 0) > 0;
+                                        @endphp
+                                        @if (!$hasSopHistory)
+                                            <button
+                                                type="button"
+                                                wire:click="openDeleteModal({{ $user->id }})"
+                                                class="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold border bg-danger-bg text-danger-text border-danger-border hover:bg-rose-600 hover:text-white hover:border-rose-600 transition-all duration-150 cursor-pointer"
+                                            >
+                                                Hapus
+                                            </button>
+                                        @else
+                                            <button
+                                                type="button"
+                                                disabled
+                                                title="Akun memiliki arsip/riwayat SOP dan tidak dapat dihapus permanen"
+                                                class="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold border bg-surface-2 text-muted border-line opacity-50 cursor-not-allowed"
+                                            >
+                                                Hapus
+                                            </button>
+                                        @endif
+                                    @endif
                                 </div>
                             </td>
                         </tr>
@@ -296,15 +331,19 @@
                     </div>
 
                     @if ($createRole === 'tim')
-                        <div>
-                            <label for="create-user-team" class="block text-sm font-medium text-body mb-1">Tim Kerja</label>
-                            <select id="create-user-team" wire:model="createTeamId" class="form-input min-h-[44px]">
-                                <option value="">-- Pilih Tim Kerja --</option>
+                        <div class="space-y-1.5">
+                            <span class="block text-sm font-medium text-body">Tim Kerja</span>
+                            <div class="max-h-48 overflow-y-auto rounded-xl border border-line bg-surface-2 p-2.5 space-y-1.5">
                                 @foreach ($teams as $team)
-                                    <option value="{{ $team->id }}">{{ $team->nama }}</option>
+                                    <label class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-surface cursor-pointer text-sm text-body">
+                                        <input type="checkbox" wire:model="createTeamIds" value="{{ $team->id }}"
+                                            class="rounded border-line-strong text-accent focus:ring-accent">
+                                        <span>{{ $team->nama }}</span>
+                                    </label>
                                 @endforeach
-                            </select>
-                            @error('createTeamId') <p class="text-xs text-danger-text mt-1">{{ $message }}</p> @enderror
+                            </div>
+                            <p class="text-xs text-muted">Pilih satu atau lebih tim kerja.</p>
+                            @error('createTeamIds') <p class="text-xs text-danger-text mt-1">{{ $message }}</p> @enderror
                         </div>
                     @endif
 
@@ -362,15 +401,19 @@
                     </div>
 
                     @if ($editRole === 'tim')
-                        <div>
-                            <label for="edit-user-team" class="block text-sm font-medium text-body mb-1">Tim Kerja</label>
-                            <select id="edit-user-team" wire:model="editTeamId" class="form-input min-h-[44px]">
-                                <option value="">-- Pilih Tim Kerja --</option>
+                        <div class="space-y-1.5">
+                            <span class="block text-sm font-medium text-body">Tim Kerja</span>
+                            <div class="max-h-48 overflow-y-auto rounded-xl border border-line bg-surface-2 p-2.5 space-y-1.5">
                                 @foreach ($teams as $team)
-                                    <option value="{{ $team->id }}">{{ $team->nama }}</option>
+                                    <label class="flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-surface cursor-pointer text-sm text-body">
+                                        <input type="checkbox" wire:model="editTeamIds" value="{{ $team->id }}"
+                                            class="rounded border-line-strong text-accent focus:ring-accent">
+                                        <span>{{ $team->nama }}</span>
+                                    </label>
                                 @endforeach
-                            </select>
-                            @error('editTeamId') <p class="text-xs text-danger-text mt-1">{{ $message }}</p> @enderror
+                            </div>
+                            <p class="text-xs text-muted">Pilih satu atau lebih tim kerja.</p>
+                            @error('editTeamIds') <p class="text-xs text-danger-text mt-1">{{ $message }}</p> @enderror
                         </div>
                     @endif
 
@@ -451,6 +494,38 @@
                     <button type="button" wire:click="confirmToggleActive" wire:loading.attr="disabled"
                         class="min-h-[44px] px-5 py-2 text-sm cursor-pointer {{ $toggleTargetAktif ? 'btn-danger' : 'btn-primary' }}">
                         {{ $toggleTargetAktif ? 'Ya, Nonaktifkan' : 'Ya, Aktifkan' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- Modal: Konfirmasi Hapus Akun Permanen --}}
+    @if ($showDeleteModal)
+        <div role="dialog" aria-modal="true" aria-labelledby="modal-delete-user-title"
+            @keydown.escape.window="$wire.set('showDeleteModal', false)"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+            <div class="bg-surface text-body rounded-2xl p-6 max-w-md w-full shadow-2xl border border-line space-y-4">
+                <div class="flex items-center gap-3 text-danger-text">
+                    <div class="w-10 h-10 rounded-full bg-danger-bg flex items-center justify-center shrink-0">
+                        <x-icon name="trash" class="w-5 h-5 text-danger-text" />
+                    </div>
+                    <div>
+                        <h3 id="modal-delete-user-title" class="text-base font-bold text-body">Hapus Akun Permanen</h3>
+                        <p class="text-xs text-muted">{{ $deleteTargetEmail }}</p>
+                    </div>
+                </div>
+
+                <p class="text-sm text-body leading-relaxed">
+                    Hapus permanen akun <strong>{{ $deleteTargetName }}</strong>? Tindakan ini tidak dapat dibatalkan.
+                </p>
+
+                <div class="flex items-center justify-end gap-3 pt-2 border-t border-line">
+                    <button type="button" wire:click="$set('showDeleteModal', false)" class="btn-secondary min-h-[44px] px-4 py-2 text-sm cursor-pointer">
+                        Batal
+                    </button>
+                    <button type="button" wire:click="confirmDeleteUser" wire:loading.attr="disabled" class="btn-danger min-h-[44px] px-5 py-2 text-sm cursor-pointer">
+                        Ya, Hapus Permanen
                     </button>
                 </div>
             </div>

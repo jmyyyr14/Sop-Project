@@ -42,12 +42,12 @@ class SopTeamScope implements Scope
             return;
         }
 
-        $teamId = (int) $user->team_id;
+        $teamIds = $user->teamIds();
         $allowFinalOtherTeams = (bool) config('sopacak.tim_lihat_final_tim_lain', false);
 
         if ($allowFinalOtherTeams) {
-            $builder->where(function (Builder $query) use ($teamId) {
-                $query->where($query->qualifyColumn('owner_team_id'), $teamId)
+            $builder->where(function (Builder $query) use ($teamIds) {
+                $query->whereIn($query->qualifyColumn('owner_team_id'), $teamIds)
                     ->orWhere(function (Builder $sub) {
                         $sub->where($sub->qualifyColumn('status'), 'final')
                             ->whereNull($sub->qualifyColumn('deleted_at'));
@@ -57,6 +57,6 @@ class SopTeamScope implements Scope
             return;
         }
 
-        $builder->where($builder->qualifyColumn('owner_team_id'), $teamId);
+        $builder->whereIn($builder->qualifyColumn('owner_team_id'), $teamIds);
     }
 }

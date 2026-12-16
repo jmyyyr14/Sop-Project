@@ -377,14 +377,17 @@ class SopRevisionService
             $actingUser = $user ?? Auth::user();
             $kategori = (string) ($sop->kategori ?? 'reguler');
 
-            if ($actingUser instanceof User && $actingUser->isTim() && $actingUser->team_id) {
-                $newOwnerTeamId = (int) $actingUser->team_id;
+            if ($actingUser instanceof User && $actingUser->isTim() && $actingUser->hasAssignedTeam()) {
+                $targetTeamId = $actingUser->belongsToTeam($sop->owner_team_id)
+                    ? (int) $sop->owner_team_id
+                    : (int) $actingUser->teamIds()[0];
+                $newOwnerTeamId = $targetTeamId;
                 if ($kategori === 'inovasi') {
                     $newTeamId = null;
                     $newBagianTimKerja = $sop->bagian_tim_kerja;
                 } else {
-                    $newTeamId = (int) $actingUser->team_id;
-                    $teamModel = $actingUser->relationLoaded('team') ? $actingUser->team : $actingUser->team()->first();
+                    $newTeamId = $targetTeamId;
+                    $teamModel = Team::find($targetTeamId);
                     $newBagianTimKerja = $teamModel
                         ? Cover::namaTimTampil($teamModel->nama)
                         : $sop->bagian_tim_kerja;

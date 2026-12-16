@@ -28,7 +28,7 @@ class SopPolicy
             return false;
         }
 
-        if ((int) $sop->owner_team_id === (int) $user->team_id) {
+        if ($user->belongsToTeam($sop->owner_team_id)) {
             return true;
         }
 
@@ -66,7 +66,7 @@ class SopPolicy
             return false;
         }
 
-        return (int) $sop->owner_team_id === (int) $user->team_id;
+        return $user->belongsToTeam($sop->owner_team_id);
     }
 
     /**
@@ -99,7 +99,7 @@ class SopPolicy
             return false;
         }
 
-        return (int) $sop->owner_team_id === (int) $user->team_id && $sop->isDraft();
+        return $user->belongsToTeam($sop->owner_team_id) && $sop->isDraft();
     }
 
     /**
@@ -123,7 +123,7 @@ class SopPolicy
             return false;
         }
 
-        return (int) $sop->owner_team_id === (int) $user->team_id;
+        return $user->belongsToTeam($sop->owner_team_id);
     }
 
     /**

@@ -54,11 +54,11 @@ class SopRevision extends Model
             return $query->whereRaw('1 = 0');
         }
 
-        $teamId = (int) $user->team_id;
+        $teamIds = $user->teamIds();
 
-        return $query->whereHas('sop', function (Builder $sopQuery) use ($teamId) {
+        return $query->whereHas('sop', function (Builder $sopQuery) use ($teamIds) {
             $sopQuery->withoutGlobalScope(SopTeamScope::class)
-                ->where($sopQuery->qualifyColumn('owner_team_id'), $teamId);
+                ->whereIn($sopQuery->qualifyColumn('owner_team_id'), $teamIds);
         });
     }
 

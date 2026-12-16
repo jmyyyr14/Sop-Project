@@ -56,7 +56,7 @@ class Dashboard extends Component
 
         // ── 2. Tim Aktif Beserta Rekap SOP ──────────────────────────────
         $activeTeams = $isTimView
-            ? ($user->team_id ? Team::where('id', $user->team_id)->get() : collect())
+            ? (! empty($user->teamIds()) ? Team::whereIn('id', $user->teamIds())->ordered()->get() : collect())
             : Team::active()->ordered()->get();
         $activeTeamsCount = $activeTeams->count();
 

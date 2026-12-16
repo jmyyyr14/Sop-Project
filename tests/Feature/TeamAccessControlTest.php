@@ -452,4 +452,62 @@ class TeamAccessControlTest extends TestCase
         $this->assertSame('SOP-0-01/SOS/2026', $sopA1->nomor_sop);
         $this->assertSame(1, (int) DB::table('sop_nomor_urut')->where('kode', 'PRD')->where('tahun', 2026)->value('terakhir'));
     }
+
+    public function test_pegawai_with_multiple_teams_can_access_and_edit_all_assigned_teams_only(): void
+    {
+        $teamC = Team::create([
+            'nama' => 'Tim Statistik Distribusi',
+            'kode' => 'DIS',
+            'jenis' => 'teknis',
+            'urutan' => 3,
+            'aktif' => true,
+        ]);
+
+        $multiUser = User::factory()->create([
+            'name' => 'Pegawai Dua Tim',
+            'role' => 'tim',
+            'team_id' => $this->teamA->id,
+            'aktif' => true,
+        ]);
+        $multiUser->syncTeams([$this->teamA->id, $this->teamB->id]);
+
+        $sopADraft = $this->createSopForTeam($this->teamA, $this->userTimA, 'draft', 'reguler', 'Draft Sosial Multi');
+        $sopBDraft = $this->createSopForTeam($this->teamB, $this->userTimB, 'draft', 'reguler', 'Draft Produksi Multi');
+        $sopCFinal = $this->createSopForTeam($teamC, $this->admin, 'final', 'reguler', 'Final Distribusi Lain');
+        $sopCDraft = $this->createSopForTeam($teamC, $this->admin, 'draft', 'reguler', 'Draft Distribusi Rahasia');
+
+        // Boleh edit & lihat SOP kedua timnya (termasuk draft)
+        $this->actingAs($multiUser)->get(route('sop.edit', $sopADraft))->assertOk();
+        $this->actingAs($multiUser)->get(route('sop.edit', $sopBDraft))->assertOk();
+
+        // Tim ke-3: Final baca saja (lihat 200, edit 403); Draft 404
+        $this->actingAs($multiUser)->get(route('sop.show', $sopCFinal))->assertOk()->assertSee('Baca saja');
+        $this->actingAs($multiUser)->get(route('sop.edit', $sopCFinal))->assertForbidden();
+        $this->actingAs($multiUser)->get(route('sop.show', $sopCDraft))->assertNotFound();
+
+        // Daftar SOP pandangan "saya" menampilkan kedua timnya, tidak menampilkan tim ke-3
+        $this->actingAs($multiUser)->get(route('sop.index'))
+            ->assertOk()
+            ->assertSee('Draft Sosial Multi')
+            ->assertSee('Draft Produksi Multi')
+            ->assertDontSee('Final Distribusi Lain')
+            ->assertDontSee('Draft Distribusi Rahasia');
+
+        // Daftar SOP pandangan "lain" menampilkan Final tim ke-3, bukan timnya sendiri
+        $this->actingAs($multiUser)->get(route('sop.index', ['pandangan' => 'lain']))
+            ->assertOk()
+            ->assertSee('Final Distribusi Lain')
+            ->assertDontSee('Draft Sosial Multi');
+
+        // Wizard: multi-tim pegawai tidak terkunci ke 1 tim, tapi tidak bisa memilih tim ke-3
+        $this->actingAs($multiUser);
+        Livewire::test(Wizard::class, ['sop' => $sopADraft])
+            ->assertSet('isTeamLocked', false)
+            ->set('team_id', $this->teamB->id)
+            ->call('saveDraft')
+            ->assertSet('team_id', $this->teamB->id)
+            ->set('team_id', $teamC->id)
+            ->assertHasErrors('team_id')
+            ->assertSet('team_id', $this->teamA->id);
+    }
 }

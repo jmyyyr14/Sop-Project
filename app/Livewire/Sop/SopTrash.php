@@ -66,7 +66,7 @@ class SopTrash extends Component
             if (! $user->hasAssignedTeam()) {
                 abort(404);
             }
-            $query->where('owner_team_id', $user->team_id);
+            $query->whereIn('owner_team_id', $user->teamIds());
         }
 
         $sop = $query->findOrFail($sopId);
@@ -111,7 +111,7 @@ class SopTrash extends Component
 
         if ($user instanceof User && $user->isTim()) {
             if ($user->hasAssignedTeam()) {
-                $query->where('owner_team_id', $user->team_id);
+                $query->whereIn('owner_team_id', $user->teamIds());
             } else {
                 $query->whereRaw('1 = 0');
             }

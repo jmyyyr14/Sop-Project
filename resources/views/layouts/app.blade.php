@@ -141,10 +141,11 @@ $pageTitle = $title ?? $routePageTitles[request()->route()?->getName() ?? ''] ??
                 if ($currentUser instanceof \App\Models\User) {
                     if ($currentUser->isTim()) {
                         if ($currentUser->hasAssignedTeam()) {
+                            $teamIds = $currentUser->teamIds();
                             $userDraftCount = \Illuminate\Support\Facades\Cache::remember(
-                                'sidebar_team_draft_count_'.$currentUser->team_id,
+                                'sidebar_team_draft_count_'.implode('_', $teamIds),
                                 30,
-                                fn () => \App\Models\Sop::where('owner_team_id', $currentUser->team_id)->where('status', 'draft')->count()
+                                fn () => \App\Models\Sop::whereIn('owner_team_id', $teamIds)->where('status', 'draft')->count()
                             );
                         }
                     } elseif ($currentUser->isAdmin()) {

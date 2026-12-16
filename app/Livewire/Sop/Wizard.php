@@ -143,6 +143,8 @@ class Wizard extends Component
 
     public ?int $activeEditorMinutesAgo = null;
 
+    public string $editorSessionId = '';
+
     protected function rules(): array
     {
         $maxYear = (int) date('Y') + 1;
@@ -223,11 +225,18 @@ class Wizard extends Component
             || $this->sop->isRevising();
     }
 
-    public function getIsTeamLockedProperty(): bool
+    public function getIsTimUserProperty(): bool
     {
         $user = Auth::user();
 
         return $user instanceof User && $user->isTim();
+    }
+
+    public function getIsTeamLockedProperty(): bool
+    {
+        $user = Auth::user();
+
+        return $user instanceof User && $user->isTim() && count($user->teamIds()) <= 1;
     }
 
     public function updatedKategori($value): void
@@ -239,15 +248,22 @@ class Wizard extends Component
             return;
         }
 
+        $user = Auth::user();
+        $userTeamIds = ($user instanceof User && $user->isTim()) ? $user->teamIds() : [];
+
         if ($value === 'inovasi') {
             $this->team_id = null;
             $this->showEditCoverTim = false;
-            if ($this->isTeamLocked && Auth::user()?->team_id) {
-                $this->owner_team_id = (int) Auth::user()->team_id;
+            if (! empty($userTeamIds) && ! in_array((int) $this->owner_team_id, $userTeamIds, true)) {
+                $this->owner_team_id = (int) $userTeamIds[0];
             }
         } elseif ($value === 'reguler') {
-            if ($this->isTeamLocked && Auth::user()?->team_id) {
-                $this->team_id = (int) Auth::user()->team_id;
+            if (! empty($userTeamIds)) {
+                if (! $this->team_id || ! in_array((int) $this->team_id, $userTeamIds, true)) {
+                    $this->team_id = (int) ($this->owner_team_id && in_array((int) $this->owner_team_id, $userTeamIds, true)
+                        ? $this->owner_team_id
+                        : $userTeamIds[0]);
+                }
                 $this->owner_team_id = $this->team_id;
             }
             if ($this->team_id) {
@@ -278,13 +294,29 @@ class Wizard extends Component
             return;
         }
 
-        if ($this->isTeamLocked) {
-            $this->team_id = $this->kategori === 'inovasi'
-                ? null
-                : (Auth::user()?->team_id ? (int) Auth::user()->team_id : null);
-            $this->owner_team_id = Auth::user()?->team_id ? (int) Auth::user()->team_id : null;
+        $user = Auth::user();
+        if ($user instanceof User && $user->isTim()) {
+            $userTeamIds = $user->teamIds();
+            if ($this->isTeamLocked) {
+                $primaryId = $userTeamIds[0] ?? null;
+                $this->team_id = $this->kategori === 'inovasi' ? null : $primaryId;
+                $this->owner_team_id = $primaryId;
 
-            return;
+                return;
+            }
+
+            if ($value && ! in_array((int) $value, $userTeamIds, true)) {
+                $fallbackId = $userTeamIds[0] ?? null;
+                $this->team_id = $this->kategori === 'inovasi' ? null : $fallbackId;
+                $this->owner_team_id = $fallbackId;
+                $this->addError('team_id', 'Anda hanya dapat memilih tim kerja yang terhubung dengan akun Anda.');
+
+                return;
+            }
+
+            if ($this->kategori === 'reguler' && $value) {
+                $this->owner_team_id = (int) $value;
+            }
         }
 
         if ($this->kategori === 'reguler' && $value) {
@@ -574,11 +606,16 @@ class Wizard extends Component
         $this->kategori = (string) ($sop->kategori ?: 'reguler');
         $this->team_id = $sop->team_id ? (int) $sop->team_id : null;
         $this->owner_team_id = $sop->owner_team_id ? (int) $sop->owner_team_id : null;
-        if ($this->isTeamLocked && Auth::user()?->team_id) {
-            $userTeamId = (int) Auth::user()->team_id;
-            $this->owner_team_id = $userTeamId;
-            if ($this->kategori === 'reguler') {
-                $this->team_id = $userTeamId;
+        $mountUser = Auth::user();
+        if ($mountUser instanceof User && $mountUser->isTim()) {
+            $userTeamIds = $mountUser->teamIds();
+            if (! empty($userTeamIds)) {
+                if (! $this->owner_team_id || ! in_array((int) $this->owner_team_id, $userTeamIds, true)) {
+                    $this->owner_team_id = (int) $userTeamIds[0];
+                }
+                if ($this->kategori === 'reguler' && (! $this->team_id || ! in_array((int) $this->team_id, $userTeamIds, true))) {
+                    $this->team_id = (int) $this->owner_team_id;
+                }
             }
         }
         $this->bagian_tim_kerja = (string) ($sop->bagian_tim_kerja ?? '');
@@ -698,7 +735,13 @@ class Wizard extends Component
         $this->savedAt = now()->format('H:i');
         $this->originalDataHash = $this->computeDataHash();
         $this->loadedLockVersion = (int) ($sop->lock_version ?: 1);
+        $this->editorSessionId = (string) session()->getId();
         $this->acquireOrCheckEditingLock();
+    }
+
+    protected function currentEditingSessionId(): string
+    {
+        return $this->editorSessionId !== '' ? $this->editorSessionId : (string) session()->getId();
     }
 
     protected function acquireOrCheckEditingLock(): void
@@ -712,15 +755,19 @@ class Wizard extends Component
         }
 
         $userId = Auth::id();
+        $sessionId = $this->currentEditingSessionId();
         $ttlCutoff = now()->subMinutes(5);
         $isExpired = $fresh->editing_at === null || $fresh->editing_at->lte($ttlCutoff);
-        $isOwnedOrFree = $fresh->editing_by === null || (int) $fresh->editing_by === (int) $userId;
+        $isSameUser = $fresh->editing_by !== null && (int) $fresh->editing_by === (int) $userId;
+        $isSameSession = $fresh->editing_session_id === null || $sessionId === '' || $fresh->editing_session_id === $sessionId;
+        $isOwnedOrFree = $fresh->editing_by === null || ($isSameUser && $isSameSession);
 
         if ($isOwnedOrFree || $isExpired) {
             DB::table('sops')
                 ->where('id', $this->sop->id)
                 ->update([
                     'editing_by' => $userId,
+                    'editing_session_id' => $sessionId !== '' ? $sessionId : null,
                     'editing_at' => now(),
                 ]);
 
@@ -730,7 +777,8 @@ class Wizard extends Component
             return;
         }
 
-        $this->activeEditorName = $fresh->editingBy?->name ?? 'pengguna lain';
+        $editorName = $fresh->editingBy?->name ?? 'pengguna lain';
+        $this->activeEditorName = $isSameUser ? "perangkat/sesi lain ({$editorName})" : $editorName;
         $this->activeEditorMinutesAgo = max(0, (int) $fresh->editing_at->diffInMinutes(now()));
     }
 
@@ -747,11 +795,20 @@ class Wizard extends Component
             return;
         }
 
+        $sessionId = $this->currentEditingSessionId();
+
         DB::table('sops')
             ->where('id', $this->sop->id)
             ->where('editing_by', $userId)
+            ->where(function ($query) use ($sessionId): void {
+                $query->whereNull('editing_session_id');
+                if ($sessionId !== '') {
+                    $query->orWhere('editing_session_id', $sessionId);
+                }
+            })
             ->update([
                 'editing_by' => null,
+                'editing_session_id' => null,
                 'editing_at' => null,
             ]);
 
@@ -763,14 +820,16 @@ class Wizard extends Component
     {
         $expectedVersion = $this->loadedLockVersion;
         $nextVersion = $expectedVersion + 1;
+        $sessionId = $this->currentEditingSessionId();
 
-        $committed = DB::transaction(function () use ($expectedVersion, $nextVersion, $releaseLock, $callback): bool {
+        $committed = DB::transaction(function () use ($expectedVersion, $nextVersion, $releaseLock, $sessionId, $callback): bool {
             $affected = DB::table('sops')
                 ->where('id', $this->sop->id)
                 ->where('lock_version', $expectedVersion)
                 ->update([
                     'lock_version' => $nextVersion,
                     'editing_by' => $releaseLock ? null : Auth::id(),
+                    'editing_session_id' => $releaseLock ? null : ($sessionId !== '' ? $sessionId : null),
                     'editing_at' => $releaseLock ? null : now(),
                     'updated_at' => now(),
                 ]);
@@ -806,7 +865,10 @@ class Wizard extends Component
                 ->latest('id')
                 ->first()?->user?->name;
         }
-        $this->lockConflictEditorName = $editorName ?: ($fresh?->user?->name ?? 'pengguna lain');
+        $resolvedName = $editorName ?: ($fresh?->user?->name ?? 'pengguna lain');
+        $this->lockConflictEditorName = ($fresh && (int) $fresh->editing_by === (int) Auth::id())
+            ? "perangkat/sesi lain ({$resolvedName})"
+            : $resolvedName;
         $this->showLockConflictModal = true;
 
         return false;
@@ -878,12 +940,28 @@ class Wizard extends Component
             $kategori = $this->kategori ?: 'reguler';
             $updatePayload['kategori'] = $kategori;
 
-            if ($this->isTeamLocked) {
-                $userTeamId = Auth::user()?->team_id ? (int) Auth::user()->team_id : null;
-                $this->team_id = $kategori === 'inovasi' ? null : $userTeamId;
-                $this->owner_team_id = $userTeamId;
-                $updatePayload['team_id'] = $this->team_id;
-                $updatePayload['owner_team_id'] = $userTeamId;
+            $currentUser = Auth::user();
+            if ($currentUser instanceof User && $currentUser->isTim()) {
+                $userTeamIds = $currentUser->teamIds();
+                $fallbackTeamId = $userTeamIds[0] ?? null;
+
+                if ($kategori === 'inovasi') {
+                    $resolvedOwner = ($this->owner_team_id && in_array((int) $this->owner_team_id, $userTeamIds, true))
+                        ? (int) $this->owner_team_id
+                        : $fallbackTeamId;
+                    $this->team_id = null;
+                    $this->owner_team_id = $resolvedOwner;
+                    $updatePayload['team_id'] = null;
+                    $updatePayload['owner_team_id'] = $resolvedOwner;
+                } else {
+                    $resolvedTeam = ($this->team_id && in_array((int) $this->team_id, $userTeamIds, true))
+                        ? (int) $this->team_id
+                        : $fallbackTeamId;
+                    $this->team_id = $resolvedTeam;
+                    $this->owner_team_id = $resolvedTeam;
+                    $updatePayload['team_id'] = $resolvedTeam;
+                    $updatePayload['owner_team_id'] = $resolvedTeam;
+                }
             } else {
                 $updatePayload['team_id'] = $kategori === 'inovasi' ? null : $this->team_id;
                 $updatePayload['owner_team_id'] = $kategori === 'inovasi' ? $this->owner_team_id : $this->team_id;
@@ -2107,6 +2185,20 @@ class Wizard extends Component
         }
     }
 
+    public function saveAsDraftAndExit()
+    {
+        $this->authorize('update', $this->sop);
+
+        if (! $this->saveDraft(true) || ! $this->saveExecutors(true) || ! $this->saveActivities(true)) {
+            return;
+        }
+
+        $this->releaseEditingLock();
+        session()->flash('success', 'SOP berhasil disimpan sebagai Draft. Anda dapat melanjutkannya kapan saja.');
+
+        return $this->redirect(route('sop.index'), navigate: true);
+    }
+
     public function finalize()
     {
         $this->authorize('update', $this->sop);
@@ -2390,15 +2482,20 @@ class Wizard extends Component
 
     public function getTeamsListProperty()
     {
-        return Team::query()
+        $query = Team::query()
             ->where(function ($q) {
                 $q->where('aktif', true);
                 if ($this->team_id) {
                     $q->orWhere('id', $this->team_id);
                 }
-            })
-            ->ordered()
-            ->get();
+            });
+
+        $user = Auth::user();
+        if ($user instanceof User && $user->isTim()) {
+            $query->whereIn('id', $user->teamIds());
+        }
+
+        return $query->ordered()->get();
     }
 
     public function getSuggestedExecutorsProperty(): array

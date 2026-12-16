@@ -89,8 +89,8 @@ class SopRekapService
                 ];
             }
 
-            $teamId = (int) $user->team_id;
-            $sops = $sops->filter(fn ($s) => (int) ($s->owner_team_id ?? $s->team_id ?? 0) === $teamId)->values();
+            $teamIds = $user->teamIds();
+            $sops = $sops->filter(fn ($s) => in_array((int) ($s->owner_team_id ?? $s->team_id ?? 0), $teamIds, true))->values();
             $allowedIds = $sops->pluck('id')->all();
             $revisions = $revisions->filter(fn ($r) => in_array($r->sop_id, $allowedIds, true))->values();
         }
@@ -296,7 +296,7 @@ class SopRekapService
         $isTimUser = $user instanceof User && $user->isTim();
         $rows = [];
         $activeTeams = $isTimUser
-            ? ($user->team_id ? Team::where('id', $user->team_id)->get() : collect())
+            ? (! empty($user->teamIds()) ? Team::whereIn('id', $user->teamIds())->ordered()->get() : collect())
             : Team::active()->ordered()->get();
 
         // 1. Baris per Tim Aktif (hanya jika kategori 'semua' atau 'reguler')

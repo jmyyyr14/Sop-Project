@@ -282,13 +282,13 @@ class ConcurrentLockAndManageUsersTest extends TestCase
 
         $this->actingAs($this->admin);
 
-        // 1. Tambah akun Pegawai
+        // 1. Tambah akun Pegawai dengan 2 tim sekaligus
         $component = Livewire::test(ManageUsers::class)
             ->call('openCreateModal')
             ->set('createName', 'Pegawai Baru')
             ->set('createEmail', 'pegawaibaru@bps.go.id')
             ->set('createRole', 'tim')
-            ->set('createTeamId', $this->team->id)
+            ->set('createTeamIds', [$this->team->id, $this->otherTeam->id])
             ->call('createUser')
             ->assertHasNoErrors()
             ->assertSet('showPasswordResultModal', true);
@@ -299,6 +299,7 @@ class ConcurrentLockAndManageUsersTest extends TestCase
         $newUser = User::where('email', 'pegawaibaru@bps.go.id')->firstOrFail();
         $this->assertSame('tim', $newUser->role);
         $this->assertSame($this->team->id, $newUser->team_id);
+        $this->assertEqualsCanonicalizing([$this->team->id, $this->otherTeam->id], $newUser->teamIds());
         $this->assertTrue($newUser->aktif);
         $this->assertTrue($newUser->harus_ganti_password);
         $this->assertTrue(Hash::check($createdPassword, $newUser->password));
@@ -359,7 +360,7 @@ class ConcurrentLockAndManageUsersTest extends TestCase
         Livewire::test(ManageUsers::class)
             ->call('openEditModal', $this->admin->id)
             ->set('editRole', 'tim')
-            ->set('editTeamId', $this->team->id)
+            ->set('editTeamIds', [$this->team->id])
             ->call('updateUser')
             ->assertHasErrors('editRole');
 
@@ -447,5 +448,129 @@ class ConcurrentLockAndManageUsersTest extends TestCase
             ->assertHasErrors(['form.password'])
             ->assertHasNoErrors(['form.email'])
             ->assertSee('Kata sandi salah');
+    }
+
+    public function test_admin_can_delete_inactive_user_without_sops_only(): void
+    {
+        $this->actingAs($this->admin);
+
+        // 1. Akun aktif tidak boleh langsung dihapus
+        Livewire::test(ManageUsers::class)
+            ->call('openDeleteModal', $this->pegawaiB->id)
+            ->call('confirmDeleteUser');
+        $this->assertDatabaseHas('users', ['id' => $this->pegawaiB->id]);
+
+        // 2. Akun nonaktif tanpa SOP/riwayat boleh dihapus permanen
+        $this->pegawaiB->forceFill(['aktif' => false])->save();
+        Livewire::test(ManageUsers::class)
+            ->call('openDeleteModal', $this->pegawaiB->id)
+            ->call('confirmDeleteUser')
+            ->assertSet('showDeleteModal', false);
+        $this->assertDatabaseMissing('users', ['id' => $this->pegawaiB->id]);
+
+        // 3. Akun nonaktif yang sudah memiliki SOP tidak boleh dihapus (arsip SOP terjaga)
+        $sop = $this->createDraftSop();
+        $this->pegawaiA->forceFill(['aktif' => false])->save();
+        Livewire::test(ManageUsers::class)
+            ->call('openDeleteModal', $this->pegawaiA->id)
+            ->call('confirmDeleteUser');
+
+        $this->assertDatabaseHas('users', ['id' => $this->pegawaiA->id]);
+        $this->assertDatabaseHas('sops', ['id' => $sop->id]);
+    }
+
+    public function test_same_account_on_two_sessions_shows_warning_and_blocks_overwrite_on_same_sop(): void
+    {
+        $sop = $this->createDraftSop();
+        $session1 = str_repeat('a', 40);
+        $session2 = str_repeat('b', 40);
+
+        // Sesi/perangkat 1 membuka Wizard dengan akun pegawaiA
+        $this->actingAs($this->pegawaiA);
+        session()->setId($session1);
+        $wizardSesi1 = Livewire::test(Wizard::class, ['sop' => $sop])
+            ->assertSet('activeEditorName', null)
+            ->assertSet('editorSessionId', $session1);
+
+        $this->assertSame($session1, $sop->fresh()->editing_session_id);
+
+        // Sesi/perangkat 1 reload halaman yang sama -> tidak boleh ada peringatan palsu
+        session()->setId($session1);
+        Livewire::test(Wizard::class, ['sop' => $sop->fresh()])
+            ->assertSet('activeEditorName', null);
+
+        // Sesi/perangkat 2 membuka SOP yang sama dengan akun pegawaiA -> banner kuning muncul
+        session()->setId($session2);
+        $wizardSesi2 = Livewire::test(Wizard::class, ['sop' => $sop->fresh()])
+            ->assertSet('activeEditorName', 'perangkat/sesi lain (Pegawai Satu)')
+            ->assertSee('SOP ini sedang dibuka oleh')
+            ->assertSee('perangkat/sesi lain (Pegawai Satu)');
+
+        // Lock di DB tetap dipegang sesi 1
+        $this->assertSame($session1, $sop->fresh()->editing_session_id);
+
+        // Sesi 1 menyimpan perubahan -> berhasil, lock_version naik ke 2
+        session()->setId($session1);
+        $wizardSesi1
+            ->set('nama_sop', 'Judul Disimpan Sesi 1')
+            ->call('saveDraft')
+            ->assertSet('loadedLockVersion', 2)
+            ->assertSet('showLockConflictModal', false);
+
+        // Sesi 2 mencoba menyimpan -> diblokir oleh optimistic locking, data sesi 1 aman
+        session()->setId($session2);
+        $wizardSesi2
+            ->set('nama_sop', 'Judul Menimpa dari Sesi 2')
+            ->call('saveDraft')
+            ->assertSet('showLockConflictModal', true)
+            ->assertSet('lockConflictEditorName', 'perangkat/sesi lain (Pegawai Satu)')
+            ->assertSee('Muat Ulang Halaman');
+
+        $this->assertSame('Judul Disimpan Sesi 1', $sop->fresh()->nama_sop);
+        $this->assertSame(2, (int) $sop->fresh()->lock_version);
+
+        // Setelah editing_at lewat 5 menit, Sesi 2 dapat mengambil alih lock tanpa peringatan
+        DB::table('sops')
+            ->where('id', $sop->id)
+            ->update(['editing_at' => now()->subMinutes(6)]);
+
+        session()->setId($session2);
+        Livewire::test(Wizard::class, ['sop' => $sop->fresh()])
+            ->assertSet('activeEditorName', null);
+
+        $this->assertSame($session2, $sop->fresh()->editing_session_id);
+    }
+
+    public function test_same_account_on_two_sessions_editing_different_sops_has_no_conflict(): void
+    {
+        $sop1 = $this->createDraftSop();
+        $sop2 = $this->createDraftSop();
+        $session1 = str_repeat('c', 40);
+        $session2 = str_repeat('d', 40);
+
+        $this->actingAs($this->pegawaiA);
+
+        session()->setId($session1);
+        $wizard1 = Livewire::test(Wizard::class, ['sop' => $sop1])
+            ->assertSet('activeEditorName', null);
+
+        session()->setId($session2);
+        $wizard2 = Livewire::test(Wizard::class, ['sop' => $sop2])
+            ->assertSet('activeEditorName', null);
+
+        session()->setId($session1);
+        $wizard1
+            ->set('nama_sop', 'Update SOP Satu')
+            ->call('saveDraft')
+            ->assertSet('showLockConflictModal', false);
+
+        session()->setId($session2);
+        $wizard2
+            ->set('nama_sop', 'Update SOP Dua')
+            ->call('saveDraft')
+            ->assertSet('showLockConflictModal', false);
+
+        $this->assertSame('Update SOP Satu', $sop1->fresh()->nama_sop);
+        $this->assertSame('Update SOP Dua', $sop2->fresh()->nama_sop);
     }
 }

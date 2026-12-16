@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -78,11 +79,11 @@ class User extends Authenticatable
     }
 
     /**
-     * Check whether a team account has an assigned team_id.
+     * Check whether a team account has at least one assigned team.
      */
     public function hasAssignedTeam(): bool
     {
-        return $this->isTim() && ! empty($this->team_id);
+        return $this->isTim() && ! empty($this->teamIds());
     }
 
     /**
@@ -90,7 +91,57 @@ class User extends Authenticatable
      */
     public function isUnassignedTim(): bool
     {
-        return $this->isTim() && empty($this->team_id);
+        return $this->isTim() && empty($this->teamIds());
+    }
+
+    /**
+     * Return all unique positive team IDs assigned to this user (pivot + primary team_id).
+     *
+     * @return array<int, int>
+     */
+    public function teamIds(): array
+    {
+        $ids = $this->relationLoaded('teams')
+            ? $this->teams->pluck('id')->all()
+            : $this->teams()->pluck('teams.id')->all();
+
+        if (! empty($this->team_id)) {
+            $ids[] = (int) $this->team_id;
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map('intval', $ids),
+            fn (int $id) => $id > 0
+        )));
+    }
+
+    /**
+     * Check whether this user belongs to the given team ID.
+     */
+    public function belongsToTeam(?int $teamId): bool
+    {
+        return $teamId !== null && in_array((int) $teamId, $this->teamIds(), true);
+    }
+
+    /**
+     * Synchronize assigned teams (pivot table + primary team_id column).
+     *
+     * @param  array<int, int|string>  $teamIds
+     */
+    public function syncTeams(array $teamIds): void
+    {
+        $normalized = array_values(array_unique(array_filter(
+            array_map('intval', $teamIds),
+            fn (int $id) => $id > 0
+        )));
+
+        $this->forceFill([
+            'team_id' => $normalized[0] ?? null,
+        ])->save();
+
+        $this->teams()->sync($normalized);
+        $this->unsetRelation('teams');
+        $this->unsetRelation('team');
     }
 
     /**
@@ -110,16 +161,31 @@ class User extends Authenticatable
      */
     public function teamDisplayName(): string
     {
-        if (! $this->team_id) {
+        $teamIds = $this->teamIds();
+        if (empty($teamIds)) {
             return '';
         }
 
-        $team = $this->relationLoaded('team') ? $this->team : $this->team()->first();
-        if (! $team || trim((string) $team->nama) === '') {
+        $teams = $this->relationLoaded('teams') && $this->teams->isNotEmpty()
+            ? $this->teams
+            : Team::whereIn('id', $teamIds)->ordered()->get(['id', 'nama']);
+
+        $names = $teams
+            ->map(fn (Team $t) => Cover::namaTimTampil($t->nama))
+            ->filter(fn (string $name) => trim($name) !== '')
+            ->values();
+
+        if ($names->isEmpty()) {
             return '';
         }
 
-        return Cover::namaTimTampil($team->nama);
+        if ($names->count() === 1) {
+            return (string) $names->first();
+        }
+
+        $rest = $names->count() - 1;
+
+        return "{$names->first()} (+{$rest} tim)";
     }
 
     /**
@@ -131,11 +197,21 @@ class User extends Authenticatable
     }
 
     /**
-     * The team this user belongs to (for 'tim' accounts).
+     * The primary team this user belongs to (for 'tim' accounts).
      */
     public function team(): BelongsTo
     {
         return $this->belongsTo(Team::class);
+    }
+
+    /**
+     * All teams assigned to this user (multi-team support).
+     */
+    public function teams(): BelongsToMany
+    {
+        return $this->belongsToMany(Team::class, 'team_user')
+            ->withTimestamps()
+            ->orderBy('urutan');
     }
 
     /**

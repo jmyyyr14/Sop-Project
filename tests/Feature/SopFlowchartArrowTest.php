@@ -169,4 +169,100 @@ class SopFlowchartArrowTest extends TestCase
         $this->assertSame(1, preg_match_all('/<polygon[^>]*fill="#000000"[^>]*>/i', $content));
         $this->assertStringContainsString('print-color-adjust: exact', $content);
     }
+
+    /**
+     * Memastikan pada kasus 4 pelaksana dengan cabang decision kanan & loop balik kiri,
+     * garis koridor tetap berada di dalam batas kolom pelaksana dan label tidak menabrak garis kolom.
+     */
+    public function test_four_executors_decision_corridors_and_labels_stay_within_column_bounds(): void
+    {
+        $sop = Sop::create([
+            'user_id' => $this->user->id,
+            'status' => 'draft',
+            'current_version' => 1,
+            'nama_sop' => 'SOP Uji Koridor 4 Pelaksana',
+            'bagian_tim_kerja' => 'Tim TI',
+        ]);
+
+        $ex1 = SopExecutor::create(['sop_id' => $sop->id, 'nama' => 'Pelaksana 1', 'urutan' => 1]);
+        $ex2 = SopExecutor::create(['sop_id' => $sop->id, 'nama' => 'Pelaksana 2', 'urutan' => 2]);
+        $ex3 = SopExecutor::create(['sop_id' => $sop->id, 'nama' => 'Pelaksana 3', 'urutan' => 3]);
+        $ex4 = SopExecutor::create(['sop_id' => $sop->id, 'nama' => 'Pelaksana 4', 'urutan' => 4]);
+
+        $act1 = SopActivity::create([
+            'sop_id' => $sop->id,
+            'urutan' => 1,
+            'uraian' => 'Mulai',
+            'executor_id' => $ex1->id,
+            'shape' => 'start',
+        ]);
+        $act2 = SopActivity::create([
+            'sop_id' => $sop->id,
+            'urutan' => 2,
+            'uraian' => 'Terima berkas',
+            'executor_id' => $ex1->id,
+            'shape' => 'process',
+        ]);
+        $act3 = SopActivity::create([
+            'sop_id' => $sop->id,
+            'urutan' => 3,
+            'uraian' => 'Menentukan kelayakan',
+            'executor_id' => $ex1->id,
+            'shape' => 'decision',
+        ]);
+        $act4 = SopActivity::create([
+            'sop_id' => $sop->id,
+            'urutan' => 4,
+            'uraian' => 'Meminta kelengkapan data',
+            'executor_id' => $ex1->id,
+            'shape' => 'process',
+        ]);
+        $act5 = SopActivity::create([
+            'sop_id' => $sop->id,
+            'urutan' => 5,
+            'uraian' => 'Memeriksa kesesuaian',
+            'executor_id' => $ex3->id,
+            'shape' => 'decision',
+        ]);
+        $act6 = SopActivity::create([
+            'sop_id' => $sop->id,
+            'urutan' => 6,
+            'uraian' => 'Selesai',
+            'executor_id' => $ex4->id,
+            'shape' => 'end',
+        ]);
+
+        $act1->update(['next_activity_id' => $act2->id]);
+        $act2->update(['next_activity_id' => $act3->id]);
+        $act3->update(['yes_activity_id' => $act5->id, 'no_activity_id' => $act4->id]);
+        $act4->update(['next_activity_id' => $act5->id]);
+        $act5->update(['yes_activity_id' => $act6->id, 'no_activity_id' => $act3->id]);
+
+        $routed = FlowchartRouter::route($sop);
+        $colWidth = (float) $routed['colWidth'];
+        $offset = FlowchartRouter::getExecutorOffset();
+        $gridLeft = $offset;
+        $gridRight = $offset + (4 * $colWidth);
+
+        foreach ($routed['rows'] as $rowIdx => $row) {
+            foreach ($row['lines'] ?? [] as $line) {
+                $this->assertGreaterThanOrEqual($gridLeft + 0.5, (float) $line['x1'], "Baris {$rowIdx} x1 keluar batas kiri kolom pelaksana");
+                $this->assertGreaterThanOrEqual($gridLeft + 0.5, (float) $line['x2'], "Baris {$rowIdx} x2 keluar batas kiri kolom pelaksana");
+                $this->assertLessThanOrEqual($gridRight - 0.5, (float) $line['x1'], "Baris {$rowIdx} x1 keluar batas kanan grid");
+                $this->assertLessThanOrEqual($gridRight - 0.5, (float) $line['x2'], "Baris {$rowIdx} x2 keluar batas kanan grid");
+            }
+
+            foreach ($row['labels'] ?? [] as $lbl) {
+                $box = FlowchartRouter::getLabelBoundingBox($lbl);
+                for ($k = 0; $k <= 4; $k++) {
+                    $borderX = $offset + ($k * $colWidth);
+                    $crossesBorder = ($box['left'] < $borderX + 0.2) && ($box['right'] > $borderX - 0.2);
+                    $this->assertFalse(
+                        $crossesBorder,
+                        "Label '{$lbl['text']}' di baris {$rowIdx} menabrak garis vertikal kolom ke-{$k} (x={$borderX})"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -168,4 +168,21 @@ class SopWizardStep4Test extends TestCase
         $this->assertArrayHasKey('executors', $revision->snapshot);
         $this->assertArrayHasKey('activities', $revision->snapshot);
     }
+
+    public function test_save_as_draft_and_exit_keeps_draft_status_releases_lock_and_redirects(): void
+    {
+        Livewire::actingAs($this->user)
+            ->test(Wizard::class, ['sop' => $this->sop])
+            ->set('step', 4)
+            ->assertSee('Simpan sebagai Draft')
+            ->set('nama_sop', 'SOP Disimpan Sebagai Draft')
+            ->call('saveAsDraftAndExit')
+            ->assertRedirect(route('sop.index'));
+
+        $this->sop->refresh();
+        $this->assertSame('draft', $this->sop->status);
+        $this->assertSame('SOP Disimpan Sebagai Draft', $this->sop->nama_sop);
+        $this->assertNull($this->sop->editing_by);
+        $this->assertNull($this->sop->editing_at);
+    }
 }

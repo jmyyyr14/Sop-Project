@@ -48,6 +48,7 @@ class SopEdit extends Component
                     ->update([
                         'lock_version' => $nextVersion,
                         'editing_by' => Auth::id(),
+                        'editing_session_id' => session()->getId() ?: null,
                         'editing_at' => now(),
                         'updated_at' => now(),
                     ]);
@@ -104,7 +105,10 @@ class SopEdit extends Component
                         ->latest('id')
                         ->first()?->user?->name;
                 }
-                $this->lockConflictEditorName = $editorName ?: ($fresh?->user?->name ?? 'pengguna lain');
+                $resolvedName = $editorName ?: ($fresh?->user?->name ?? 'pengguna lain');
+                $this->lockConflictEditorName = ($fresh && (int) $fresh->editing_by === (int) Auth::id())
+                    ? "perangkat/sesi lain ({$resolvedName})"
+                    : $resolvedName;
                 $this->showLockConflictModal = true;
 
                 return;

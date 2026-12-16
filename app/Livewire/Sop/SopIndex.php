@@ -185,27 +185,33 @@ class SopIndex extends Component
 
         $isTimOwnView = $isTimUser && $this->pandangan === 'saya';
         $isTimOtherView = $canSwitchPandangan && $this->pandangan === 'lain';
+        $userTeamIds = $isTimUser ? $user->teamIds() : [];
+        $hasMultipleOwnTeams = count($userTeamIds) > 1;
 
-        // Pada pandangan "Tim Saya", paksa ?tim ke tim sendiri; pada "Tim Lain", abaikan ?tim tim sendiri
+        // Pada pandangan "Tim Saya": jika 1 tim paksa ?tim ke timnya, jika 2+ tim izinkan '' (semua tim miliknya) atau salah satu tim miliknya
         if ($isTimOwnView) {
-            $this->tim = $user->team_id ? (string) $user->team_id : '';
-        } elseif ($isTimOtherView && ($this->tim === (string) $user->team_id || $this->tim === 'none')) {
+            if (count($userTeamIds) === 1) {
+                $this->tim = (string) $userTeamIds[0];
+            } elseif (empty($userTeamIds)) {
+                $this->tim = '';
+            } elseif ($this->tim !== '' && ! in_array((int) $this->tim, $userTeamIds, true)) {
+                $this->tim = '';
+            }
+        } elseif ($isTimOtherView && ($this->tim === 'none' || ($this->tim !== '' && in_array((int) $this->tim, $userTeamIds, true)))) {
             $this->tim = '';
         }
 
-        $makeBaseQuery = function () use ($user, $isTimOwnView, $isTimOtherView) {
+        $makeBaseQuery = function () use ($user, $isTimOwnView, $isTimOtherView, $userTeamIds) {
             if ($isTimOwnView) {
                 return Sop::withoutGlobalScope(SopTeamScope::class)->ownTeam($user);
             }
 
             if ($isTimOtherView) {
-                $teamId = (int) $user->team_id;
-
                 return Sop::withoutGlobalScope(SopTeamScope::class)
                     ->where('status', 'final')
-                    ->where(function ($q) use ($teamId) {
+                    ->where(function ($q) use ($userTeamIds) {
                         $q->whereNull('owner_team_id')
-                            ->orWhere('owner_team_id', '!=', $teamId);
+                            ->orWhereNotIn('owner_team_id', $userTeamIds);
                     });
             }
 
@@ -220,12 +226,11 @@ class SopIndex extends Component
                 ->ownTeam($user)
                 ->count();
 
-            $teamId = (int) $user->team_id;
             $otherTeamsFinalCount = Sop::withoutGlobalScope(SopTeamScope::class)
                 ->where('status', 'final')
-                ->where(function ($q) use ($teamId) {
+                ->where(function ($q) use ($userTeamIds) {
                     $q->whereNull('owner_team_id')
-                        ->orWhere('owner_team_id', '!=', $teamId);
+                        ->orWhereNotIn('owner_team_id', $userTeamIds);
                 })
                 ->count();
         }
@@ -236,9 +241,9 @@ class SopIndex extends Component
 
         // ── 2. Data Tim & Hitungan SOP Reguler ──────────────────────────
         if ($isTimOwnView) {
-            $activeTeams = $user->team_id ? Team::where('id', $user->team_id)->get() : collect();
+            $activeTeams = ! empty($userTeamIds) ? Team::whereIn('id', $userTeamIds)->ordered()->get() : collect();
         } elseif ($isTimOtherView) {
-            $activeTeams = Team::active()->ordered()->where('id', '!=', $user->team_id)->get();
+            $activeTeams = Team::active()->ordered()->whereNotIn('id', $userTeamIds)->get();
         } else {
             $activeTeams = Team::active()->ordered()->get();
         }
@@ -319,7 +324,7 @@ class SopIndex extends Component
             'selectedTeam' => $selectedTeam,
             'sops' => $sops,
             'availableYears' => SopRekapService::daftarTahunTersedia($user),
-            'isTimRestrictedView' => $isTimOwnView,
+            'isTimRestrictedView' => $isTimOwnView && ! $hasMultipleOwnTeams,
             'isTimOtherView' => $isTimOtherView,
             'canSwitchPandangan' => $canSwitchPandangan,
             'ownTeamTotalCount' => $ownTeamTotalCount,

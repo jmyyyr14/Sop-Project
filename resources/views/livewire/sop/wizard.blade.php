@@ -104,7 +104,8 @@
         const inputs = document.querySelectorAll('.executor-input');
         if (inputs.length) inputs[inputs.length - 1].focus();
     })"
-    @input="isDirty = true" @change="isDirty = true" wire:poll.60s="refreshEditingLock" class="max-w-[1400px] mx-auto space-y-6 pb-20">
+    @input="isDirty = true" @change="isDirty = true" wire:poll.60s="refreshEditingLock"
+    class="max-w-[1400px] mx-auto space-y-6 pb-20">
     {{-- ══════════════════════════════════════
          PERINGATAN EDITOR AKTIF (SOFT LOCK)
     ═══════════════════════════════════════ --}}
@@ -113,7 +114,9 @@
             class="p-4 rounded-xl bg-warning-bg border border-warning-border text-warning-text flex items-start gap-3 shadow-xs">
             <x-icon name="exclamation-triangle" class="w-5 h-5 text-warning-text shrink-0 mt-0.5" />
             <div class="text-sm font-medium leading-relaxed">
-                SOP ini sedang dibuka oleh <strong>{{ $activeEditorName }}</strong> (terakhir aktif {{ (int) $activeEditorMinutesAgo }} menit lalu). Sebaiknya koordinasi dulu agar perubahan tidak saling menimpa.
+                SOP ini sedang dibuka oleh <strong>{{ $activeEditorName }}</strong> (terakhir aktif
+                {{ (int) $activeEditorMinutesAgo }} menit lalu). Sebaiknya koordinasi dulu agar perubahan tidak saling
+                menimpa.
             </div>
         </div>
     @endif
@@ -130,13 +133,15 @@
                         <x-icon name="exclamation-triangle" class="w-5 h-5 text-danger-text" />
                     </div>
                     <div>
-                        <h3 id="modal-lock-conflict-title" class="text-base font-bold text-body">Konflik Penyimpanan</h3>
+                        <h3 id="modal-lock-conflict-title" class="text-base font-bold text-body">Konflik Penyimpanan
+                        </h3>
                         <p class="text-xs text-muted">Perubahan terbaru ditemukan di server</p>
                     </div>
                 </div>
 
                 <p class="text-sm text-body leading-relaxed">
-                    SOP ini baru saja diperbarui oleh <strong>{{ $lockConflictEditorName }}</strong>. Muat ulang halaman untuk melihat versi terbaru sebelum menyimpan perubahan Anda.
+                    SOP ini baru saja diperbarui oleh <strong>{{ $lockConflictEditorName }}</strong>. Muat ulang halaman
+                    untuk melihat versi terbaru sebelum menyimpan perubahan Anda.
                 </p>
 
                 <div class="flex items-center justify-end gap-3 pt-2 border-t border-line">
@@ -155,7 +160,8 @@
     ═══════════════════════════════════════ --}}
     <div x-show="toast.show" x-transition:enter="transition ease-out duration-300"
         x-transition:enter-start="opacity-0 translate-y-2 scale-95"
-        x-transition:enter-end="opacity-100 translate-y-0 scale-100" x-transition:leave="transition ease-in duration-200"
+        x-transition:enter-end="opacity-100 translate-y-0 scale-100"
+        x-transition:leave="transition ease-in duration-200"
         x-transition:leave-start="opacity-100 translate-y-0 scale-100"
         x-transition:leave-end="opacity-0 translate-y-2 scale-95"
         class="fixed top-20 right-6 z-50 flex items-center gap-3 bg-surface text-body px-5 py-3.5 rounded-xl shadow-2xl border border-line"
@@ -1003,7 +1009,8 @@
                                     hint="Menentukan akun tim yang berhak mengakses SOP Inovasi ini (nomor SOP tetap kode satker).">
                                     <select id="select-owner-team-id" wire:model.live="owner_team_id"
                                         class="w-full min-h-[44px] text-sm rounded-lg border py-2.5 px-3 bg-surface text-body border-line-strong focus:border-accent-text focus:ring-2 focus:ring-accent-text/20">
-                                        <option value="">-- Tidak terikat akun tim (Admin/Pimpinan saja) --</option>
+                                        <option value="">-- Tidak terikat akun tim (Admin/Pimpinan saja) --
+                                        </option>
                                         @foreach ($teamsList as $team)
                                             <option value="{{ $team->id }}">
                                                 {{ \App\Support\Cover::namaTimTampil($team->nama) }}
@@ -1153,30 +1160,36 @@
                                     <div class="pt-2 space-y-2">
                                         <div class="flex flex-wrap items-center gap-3">
                                             <label for="input-nomor-urut" class="text-xs font-semibold text-body">
-                                                Masukkan nomor urut (1&ndash;999): <span class="text-danger-text">*</span>
+                                                Masukkan nomor urut (1&ndash;999): <span
+                                                    class="text-danger-text">*</span>
                                             </label>
-                                            <input type="number" id="input-nomor-urut" min="1" max="999"
-                                                step="1" wire:model.live.debounce.250ms="nomor_urut"
-                                                placeholder="Mis. 5"
+                                            <input type="number" id="input-nomor-urut" min="1"
+                                                max="999" step="1"
+                                                wire:model.live.debounce.250ms="nomor_urut" placeholder="Mis. 5"
                                                 @if ($isNumberLocked) readonly disabled @endif
                                                 class="w-24 min-h-[38px] text-center text-sm font-bold rounded-lg border py-1.5 px-2.5 tabular-nums focus:border-accent-text focus:ring-2 focus:ring-accent-text/20 {{ $isNumberLocked ? 'bg-surface-2 text-muted cursor-not-allowed border-line' : ($errors->has('nomor_urut') ? 'border-danger-border bg-danger-bg text-danger-text' : 'bg-surface text-body border-line-strong') }}">
                                         </div>
 
                                         @if ($usedNumbersInfo)
-                                            <div class="p-2.5 rounded-lg bg-surface-2 border border-line text-xs text-muted leading-relaxed">
-                                                @if (! empty($usedNumbersInfo['used']))
+                                            <div
+                                                class="p-2.5 rounded-lg bg-surface-2 border border-line text-xs text-muted leading-relaxed">
+                                                @if (!empty($usedNumbersInfo['used']))
                                                     <span>
-                                                        Sudah terpakai ({{ $usedNumbersInfo['kode'] }}/{{ $usedNumbersInfo['tahun'] }}):
-                                                        <strong class="text-body font-mono tabular-nums">{{ implode(', ', array_map(fn ($n) => str_pad((string) $n, 2, '0', STR_PAD_LEFT), $usedNumbersInfo['used'])) }}</strong>.
+                                                        Sudah terpakai
+                                                        ({{ $usedNumbersInfo['kode'] }}/{{ $usedNumbersInfo['tahun'] }}):
+                                                        <strong
+                                                            class="text-body font-mono tabular-nums">{{ implode(', ', array_map(fn($n) => str_pad((string) $n, 2, '0', STR_PAD_LEFT), $usedNumbersInfo['used'])) }}</strong>.
                                                     </span>
                                                 @else
                                                     <span>
-                                                        Belum ada nomor urut terpakai untuk {{ $usedNumbersInfo['kode'] }}/{{ $usedNumbersInfo['tahun'] }}.
+                                                        Belum ada nomor urut terpakai untuk
+                                                        {{ $usedNumbersInfo['kode'] }}/{{ $usedNumbersInfo['tahun'] }}.
                                                     </span>
                                                 @endif
                                                 <span class="ml-1">
                                                     Nomor otomatis berikutnya:
-                                                    <strong class="text-accent-text font-mono tabular-nums">{{ str_pad((string) $usedNumbersInfo['next_auto'], 2, '0', STR_PAD_LEFT) }}</strong>.
+                                                    <strong
+                                                        class="text-accent-text font-mono tabular-nums">{{ str_pad((string) $usedNumbersInfo['next_auto'], 2, '0', STR_PAD_LEFT) }}</strong>.
                                                 </span>
                                             </div>
                                         @endif
@@ -1191,9 +1204,7 @@
                         @endif
 
                         {{-- 4. Nomor SOP terpecah per segmen di paling bawah kartu Nomor SOP --}}
-                        <x-result-field :label="$mode_nomor_urut === 'manual' ? 'Nomor SOP (manual)' : 'Nomor SOP (otomatis)'"
-                            :value="$previewNomorSop" :badge="null"
-                            :kodeLabel="$kategori === 'inovasi' ? 'Kode satker' : 'Kode tim'"
+                        <x-result-field :label="$mode_nomor_urut === 'manual' ? 'Nomor SOP (manual)' : 'Nomor SOP (otomatis)'" :value="$previewNomorSop" :badge="null" :kodeLabel="$kategori === 'inovasi' ? 'Kode satker' : 'Kode tim'"
                             :hint="$mode_nomor_urut === 'manual' ? 'Nomor urut mengikuti isian manual Anda saat difinalkan.' : 'Nomor urut ditetapkan otomatis saat SOP difinalkan.'" />
                     </x-form-section>
 
@@ -1385,8 +1396,7 @@
                                     <span>Siapa saja pelaksana SOP ini?</span>
                                 </h2>
                                 {{-- Indikator Jumlah --}}
-                                <span
-                                    title="{{ count($executors) }} dari maks. 8 pelaksana ideal"
+                                <span title="{{ count($executors) }} dari maks. 8 pelaksana ideal"
                                     class="inline-flex items-center whitespace-nowrap shrink-0 tabular-nums text-xs font-semibold px-2.5 py-1 rounded-full {{ count($executors) > 8 ? 'bg-warning-bg text-warning-text border border-warning-border' : 'bg-accent-muted text-accent-text border border-accent' }}">
                                     {{ count($executors) }} / 8 pelaksana
                                 </span>
@@ -1439,8 +1449,8 @@
                                                        ? 'bg-surface-2 text-muted opacity-50 cursor-not-allowed border border-line'
                                                        : 'bg-surface text-body hover:bg-accent-muted hover:text-accent-text hover:border-accent border border-line shadow-2xs cursor-pointer active:scale-[0.99]') }}">
                                             @if ($isAdded)
-                                                <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor"
-                                                    stroke-width="2.5" viewBox="0 0 24 24">
+                                                <svg class="w-3.5 h-3.5 shrink-0" fill="none"
+                                                    stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
                                                     <path stroke-linecap="round" stroke-linejoin="round"
                                                         d="M4.5 12.75l6 6 9-13.5" />
                                                 </svg>
@@ -2340,7 +2350,7 @@
                                     <path stroke-linecap="round" stroke-linejoin="round"
                                         d="M12 4.5v15m7.5-7.5h-15" />
                                 </svg>
-                                <span>+ Tambah Aktivitas</span>
+                                <span>Tambah Aktivitas</span>
                             </button>
                         </div>
                     </div>
@@ -2580,7 +2590,9 @@
                                         <div class="flex items-start gap-1.5 font-medium">
                                             <x-icon name="exclamation-triangle"
                                                 class="w-4 h-4 text-warning-text shrink-0 mt-0.5" />
-                                            <span>Cover: {{ count($emptyOptionalCoverLists) }} bagian opsional masih kosong ({{ implode(', ', array_values($emptyOptionalCoverLists)) }})</span>
+                                            <span>Cover: {{ count($emptyOptionalCoverLists) }} bagian opsional masih
+                                                kosong
+                                                ({{ implode(', ', array_values($emptyOptionalCoverLists)) }})</span>
                                         </div>
                                         <div class="pt-0.5">
                                             <button type="button"
@@ -2736,7 +2748,7 @@
                     @endif
                 </div>
 
-                <div class="flex items-center gap-3">
+                <div class="flex flex-wrap items-center gap-3">
                     <button type="button" wire:click="goToStep(3)"
                         class="btn-secondary text-sm sm:text-base px-5 py-3 flex items-center gap-2 font-semibold bg-surface cursor-pointer">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -2744,6 +2756,14 @@
                                 d="M10 19l-7-7m0 0l7-7m-7 7h18" />
                         </svg>
                         <span>Kembali Edit</span>
+                    </button>
+
+                    <button type="button" wire:click="saveAsDraftAndExit" @click="isDirty = false"
+                        wire:loading.attr="disabled"
+                        class="btn-secondary text-sm sm:text-base px-5 py-3 flex items-center gap-2 font-semibold bg-surface cursor-pointer">
+                        <x-icon name="document-text" class="w-4 h-4" />
+                        <span wire:loading.remove wire:target="saveAsDraftAndExit">Simpan sebagai Draft</span>
+                        <span wire:loading wire:target="saveAsDraftAndExit">Menyimpan Draft...</span>
                     </button>
 
                     <button type="button" wire:click="finalize" wire:loading.attr="disabled"
@@ -2883,6 +2903,14 @@
                             <span>Unduh PDF</span>
                         </button>
                     @endif
+
+                    <button type="button" wire:click="saveAsDraftAndExit" @click="isDirty = false"
+                        wire:loading.attr="disabled"
+                        class="btn-secondary text-sm px-4 py-2 flex items-center gap-1.5 font-semibold cursor-pointer">
+                        <x-icon name="document-text" class="w-4 h-4" />
+                        <span wire:loading.remove wire:target="saveAsDraftAndExit">Simpan sebagai Draft</span>
+                        <span wire:loading wire:target="saveAsDraftAndExit">Menyimpan...</span>
+                    </button>
 
                     <button type="button" wire:click="finalize" @click="isDirty = false"
                         wire:loading.attr="disabled"

@@ -56,8 +56,11 @@ class Sop extends Model
             $sop->team_id = null;
             if ($sop->owner_team_id === null && $sop->user_id) {
                 $creator = User::find($sop->user_id);
-                if ($creator && $creator->isTim() && $creator->team_id) {
-                    $sop->owner_team_id = (int) $creator->team_id;
+                if ($creator && $creator->isTim()) {
+                    $creatorTeams = $creator->teamIds();
+                    if (! empty($creatorTeams)) {
+                        $sop->owner_team_id = (int) $creatorTeams[0];
+                    }
                 }
             }
 
@@ -78,6 +81,7 @@ class Sop extends Model
         'current_version',
         'lock_version',
         'editing_by',
+        'editing_session_id',
         'editing_at',
         'revising_from_version',
         'revisi_dasar',
@@ -188,7 +192,7 @@ class Sop extends Model
             return $query->whereRaw('1 = 0');
         }
 
-        return $query->where($query->qualifyColumn('owner_team_id'), (int) $user->team_id);
+        return $query->whereIn($query->qualifyColumn('owner_team_id'), $user->teamIds());
     }
 
     /**

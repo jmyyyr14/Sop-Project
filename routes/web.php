@@ -61,7 +61,12 @@ Route::middleware(['auth', EnsurePasswordChanged::class])->group(function () {
             $bagianTimKerja = '';
 
             if ($user && $user->isTim()) {
-                $userTeam = $user->team_id ? Team::find($user->team_id) : null;
+                $userTeamIds = $user->teamIds();
+                $requestedTeamId = $request->filled('tim') ? (int) $request->query('tim') : null;
+                $selectedTeamId = ($requestedTeamId && $user->belongsToTeam($requestedTeamId))
+                    ? $requestedTeamId
+                    : ($userTeamIds[0] ?? null);
+                $userTeam = $selectedTeamId ? Team::find($selectedTeamId) : null;
                 $ownerTeamId = $userTeam?->id;
                 if ($kategori === 'reguler' && $userTeam) {
                     $teamId = $userTeam->id;
