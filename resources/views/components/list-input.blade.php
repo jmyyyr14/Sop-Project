@@ -88,7 +88,7 @@
                 {{-- Textarea Auto-grow --}}
                 <div class="flex-1 min-w-0">
                     <textarea
-                        wire:model.live.debounce.300ms="{{ $model }}.{{ $index }}"
+                        wire:model.blur="{{ $model }}.{{ $index }}"
                         placeholder="{{ $itemPlaceholder }}"
                         rows="{{ $isLongPlaceholder ? 2 : 1 }}"
                         x-data="{
@@ -157,7 +157,7 @@
             <svg class="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
             </svg>
-            + Tambah butir
+            Tambah butir
         </button>
     </div>
 </div>

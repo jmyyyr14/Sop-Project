@@ -93,24 +93,19 @@ class Dashboard extends Component
         }
 
         // ── 3. Panel "Perlu Dilanjutkan" (draft seluruh tim, max 3) ──────
-        if ($user instanceof User && $user->isPimpinan()) {
-            $myDraftsTotalCount = 0;
-            $myDrafts = collect();
-        } else {
-            $myDraftsQuery = Sop::withoutGlobalScope(SopTeamScope::class)
-                ->ownTeam($user)
-                ->with(['team', 'user'])
-                ->where('status', 'draft')
-                ->latest('updated_at')
-                ->latest('id');
+        $myDraftsQuery = Sop::withoutGlobalScope(SopTeamScope::class)
+            ->ownTeam($user)
+            ->with(['team', 'user'])
+            ->where('status', 'draft')
+            ->latest('updated_at')
+            ->latest('id');
 
-            if (! $isTimView) {
-                $myDraftsQuery->where('user_id', $user?->getAuthIdentifier());
-            }
-
-            $myDraftsTotalCount = (clone $myDraftsQuery)->count();
-            $myDrafts = $myDraftsQuery->take(3)->get();
+        if (! $isTimView) {
+            $myDraftsQuery->where('user_id', $user?->getAuthIdentifier());
         }
+
+        $myDraftsTotalCount = (clone $myDraftsQuery)->count();
+        $myDrafts = $myDraftsQuery->take(3)->get();
 
         // ── 4. Panel "Aktivitas Terbaru" (5 revisi terakhir, ownTeam) ────
         $recentActivity = SopRevision::withoutGlobalScopes()

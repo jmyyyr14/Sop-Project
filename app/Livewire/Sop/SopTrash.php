@@ -67,6 +67,8 @@ class SopTrash extends Component
                 abort(404);
             }
             $query->whereIn('owner_team_id', $user->teamIds());
+        } elseif ($user instanceof User && $user->isPimpinan()) {
+            $query->where('user_id', $user->id);
         }
 
         $sop = $query->findOrFail($sopId);
@@ -115,6 +117,8 @@ class SopTrash extends Component
             } else {
                 $query->whereRaw('1 = 0');
             }
+        } elseif ($user instanceof User && $user->isPimpinan()) {
+            $query->where('user_id', $user->id);
         }
 
         $trashedSops = $query->latest('deleted_at')->paginate(15);

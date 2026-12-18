@@ -237,7 +237,7 @@ class SopOffPageConnectorTest extends TestCase
         }
 
         $this->assertNotNull($page3LoopOut, 'Halaman 3 harus memiliki konektor keluar untuk loop ke aktivitas 2');
-        $this->assertTrue($page3LoopOut['is_inline'] ?? false, 'Konektor keluar loop pada aktivitas tengah harus sebaris (inline)');
+        $this->assertFalse($page3LoopOut['is_inline'] ?? true, 'Konektor keluar loop harus berada di baris konektor tepi halaman');
 
         // Page 1 must have an incoming connector with the matching label
         $page1LoopIn = null;
@@ -251,7 +251,7 @@ class SopOffPageConnectorTest extends TestCase
         }
 
         $this->assertNotNull($page1LoopIn, 'Halaman 1 harus memiliki konektor masuk dengan label yang cocok dari Halaman 3');
-        $this->assertTrue($page1LoopIn['is_inline'] ?? false, 'Konektor masuk loop pada aktivitas tengah harus sebaris (inline)');
+        $this->assertFalse($page1LoopIn['is_inline'] ?? true, 'Konektor masuk loop harus berada di baris konektor tepi halaman');
         $this->assertEquals($page3LoopOut['label'], $page1LoopIn['label']);
     }
 
@@ -568,23 +568,18 @@ class SopOffPageConnectorTest extends TestCase
         $jumpArrow = collect($arrows)->first(fn ($a) => (int) $a['source_act_idx'] === 3 && (int) $a['tgt_act_idx'] === 11);
         $this->assertNotNull($jumpArrow, 'Harus ada interpage arrow dari aktivitas 4 ke aktivitas 12');
 
-        // Aktivitas 4 di tengah halaman 1 -> out_placement harus 'sebaris'
-        $this->assertEquals('sebaris', $jumpArrow['out_placement'], 'Aktivitas tengah harus menggunakan konektor sebaris');
-        $this->assertNotNull($jumpArrow['out_side']);
-        $this->assertContains($jumpArrow['out_side'], ['left', 'right']);
-
-        // Aktivitas 12 di tengah halaman 2 -> in_placement harus 'sebaris'
-        $this->assertEquals('sebaris', $jumpArrow['in_placement'], 'Aktivitas target di tengah halaman harus menggunakan konektor sebaris');
-        $this->assertNotNull($jumpArrow['in_side']);
+        // Aktivitas lompatan ditempatkan di tepi halaman ('baris-konektor') dengan kolom adaptif
+        $this->assertEquals('baris-konektor', $jumpArrow['out_placement'], 'Konektor keluar ditempatkan di tepi halaman');
+        $this->assertEquals('baris-konektor', $jumpArrow['in_placement'], 'Konektor masuk ditempatkan di tepi halaman');
 
         // Cari panah pembagi halaman (baris terakhir hal 1 ke baris pertama hal 2)
-        $boundaryArrow = collect($arrows)->first(fn ($a) => $a['out_placement'] === 'baris-konektor');
+        $boundaryArrow = collect($arrows)->first(fn ($a) => (int) $a['source_act_idx'] !== 3 && $a['out_placement'] === 'baris-konektor');
         $this->assertNotNull($boundaryArrow, 'Harus ada panah batas halaman yang menggunakan baris-konektor');
         $this->assertEquals('baris-konektor', $boundaryArrow['in_placement']);
     }
 
     /**
-     * (j) Fallback Aturan 3e: SOP 1 pelaksana menyisipkan baris konektor tepat setelah/sebelum aktivitas.
+     * (j) SOP 1 pelaksana tetap menempatkan konektor di baris tepi halaman.
      */
     public function test_fallback_rule_3e_single_executor_inserts_adjacent_connector_row(): void
     {
@@ -618,23 +613,10 @@ class SopOffPageConnectorTest extends TestCase
         // Jump arrow dari aktivitas 4 ke aktivitas 12
         $jumpArrow = collect($arrows)->first(fn ($a) => (int) $a['source_act_idx'] === 3 && (int) $a['tgt_act_idx'] === 11);
         $this->assertNotNull($jumpArrow);
-
-        // Karena hanya ada 1 pelaksana, tidak ada kolom sebelah -> fallback baris-konektor-sisip
-        $this->assertEquals('baris-konektor-sisip', $jumpArrow['out_placement'], 'SOP 1 pelaksana harus fallback ke baris-konektor-sisip');
-        $this->assertEquals('baris-konektor-sisip', $jumpArrow['in_placement'], 'SOP 1 pelaksana harus fallback ke baris-konektor-sisip');
-
-        // Pastikan baris konektor tersisip berada tepat setelah aktivitas 4 pada halaman 1
-        $page1 = $result['pages'][0];
-        $act4LocalIdx = null;
-        foreach ($page1['rows'] as $idx => $r) {
-            if ($r['type'] === 'activity' && (int) ($r['activity_index'] ?? -1) === 3) {
-                $act4LocalIdx = $idx;
-                break;
-            }
-        }
-        $this->assertNotNull($act4LocalIdx);
-        $this->assertEquals('connector', $page1['rows'][$act4LocalIdx + 1]['type'], 'Baris tepat setelah aktivitas 4 harus bertipe connector');
-        $this->assertEquals('out', $page1['rows'][$act4LocalIdx + 1]['connector_direction']);
+        $this->assertEquals('baris-konektor', $jumpArrow['out_placement']);
+        $this->assertEquals('baris-konektor', $jumpArrow['in_placement']);
+        $this->assertEquals(0, $jumpArrow['out_col']);
+        $this->assertEquals(0, $jumpArrow['in_col']);
     }
 
     /**
@@ -678,5 +660,230 @@ class SopOffPageConnectorTest extends TestCase
             $this->assertContains($arr['out_placement'], ['baris-konektor', 'sebaris', 'baris-konektor-sisip']);
             $this->assertContains($arr['in_placement'], ['baris-konektor', 'sebaris', 'baris-konektor-sisip']);
         }
+    }
+
+    /**
+     * (l) Loop balik lintas halaman (seperti No. 8 Hal 3 -> No. 5 Hal 2) menempatkan konektor B
+     *     di baris tepi halaman pada kolom bebas di sebelah A, dengan garis vertikal menyambung terus.
+     */
+    public function test_backward_loop_places_connector_at_page_edge_adjacent_to_primary_connector(): void
+    {
+        $sop = Sop::factory()->create();
+        $executors = [
+            ['id' => 1, 'nama' => 'Kepala BPS'],
+            ['id' => 2, 'nama' => 'Ketua Tim Kerja'],
+            ['id' => 3, 'nama' => 'Staf Pelaksana'],
+        ];
+
+        // Buat 12 aktivitas dengan uraian cukup panjang agar Hal 1 berisi ~6 aktivitas dan Hal 2 berisi sisanya
+        $activities = [];
+        for ($i = 1; $i <= 10; $i++) {
+            $isDecision = ($i === 8);
+            $activities[] = [
+                'id' => $i,
+                'urutan' => $i,
+                'uraian' => "Aktivitas pengolahan tahap ke-{$i} dengan deskripsi panjang untuk membagi halaman secara realistis.",
+                'executor_id' => 3, // Semua di kolom kanan (col 2 = kolom 5)
+                'shape' => ($i === 1) ? 'start' : ($isDecision ? 'decision' : (($i === 10) ? 'end' : 'process')),
+                'next_activity_id' => $isDecision ? null : ($i < 10 ? $i + 1 : null),
+                'yes_activity_id' => $isDecision ? 9 : null,
+                'no_activity_id' => $isDecision ? 5 : null, // Loop kembali ke aktivitas 5 di halaman sebelumnya
+                'input' => 'Dokumen/Kuesioner, Aplikasi Pengolahan, Excel',
+                'waktu' => '7 Hari',
+                'output' => 'Hasil Pengolahan Tahap '.$i,
+                'keterangan' => '',
+            ];
+        }
+
+        $result = $this->paginator->paginate($sop, $executors, $activities);
+        $this->assertGreaterThanOrEqual(2, $result['total_pages']);
+
+        $loopArrow = collect($result['interpage_arrows'])->first(
+            fn ($a) => (int) $a['source_act_idx'] === 7 && (int) $a['tgt_act_idx'] === 4
+        );
+        $this->assertNotNull($loopArrow, 'Harus ada interpage arrow loop balik dari No. 8 ke No. 5');
+        $this->assertEquals('baris-konektor', $loopArrow['out_placement']);
+        $this->assertEquals('baris-konektor', $loopArrow['in_placement']);
+        $this->assertEquals('top', $loopArrow['out_edge']);
+        $this->assertEquals('bottom', $loopArrow['in_edge']);
+
+        // Karena col 2 (kolom 5) sudah dipakai oleh konektor utama A & terhalang aktivitas di antara tepi dan anchor,
+        // konektor loop B harus memilih kolom bebas di sebelahnya (col 1 = kolom 4).
+        $this->assertEquals(1, $loopArrow['out_col']);
+        $this->assertEquals(1, $loopArrow['in_col']);
+
+        // Pastikan di halaman tujuan terdapat baris konektor bawah berisi B (col 1) dan garis sambung pada aktivitas di antaranya
+        $dstPage = $result['pages'][$loopArrow['dst_page']];
+        $lastRow = end($dstPage['rows']);
+        $this->assertEquals('connector', $lastRow['type']);
+        $bOut = collect($lastRow['connectors'])->firstWhere('label', $loopArrow['label']);
+        $this->assertNotNull($bOut);
+        $this->assertEquals('in', $bOut['arah']);
+        $this->assertEquals(1, $bOut['col']);
+
+        // Cek garis keluar dari konektor B pada halaman tujuan tidak kosong
+        $lastFcRow = end($dstPage['flowchart']['rows']);
+        $this->assertNotEmpty($lastFcRow['lines'], 'Konektor B di baris bawah harus memiliki garis sambung menuju target');
+    }
+
+    /**
+     * (m) Jika kolom sebelah (col 1) terhalang oleh aktivitas lain di antara anchor dan tepi halaman,
+     *     konektor otomatis berpindah ke kolom lain yang bebas halangan (col 0).
+     */
+    public function test_edge_connector_adapts_column_around_obstacle_shapes(): void
+    {
+        $sop = Sop::factory()->create();
+        $executors = [
+            ['id' => 1, 'nama' => 'Kepala BPS'],
+            ['id' => 2, 'nama' => 'Ketua Tim Kerja'],
+            ['id' => 3, 'nama' => 'Staf Pelaksana'],
+        ];
+
+        $activities = [];
+        for ($i = 1; $i <= 10; $i++) {
+            $isDecision = ($i === 9);
+            // Aktivitas 8 berada di col 1 (Ketua Tim) -> menghalangi kolom 1 di atas keputusan No. 9
+            $execId = ($i === 8) ? 2 : 3;
+            $activities[] = [
+                'id' => $i,
+                'urutan' => $i,
+                'uraian' => "Aktivitas pengolahan tahap ke-{$i} dengan deskripsi panjang untuk membagi halaman secara realistis.",
+                'executor_id' => $execId,
+                'shape' => ($i === 1) ? 'start' : ($isDecision ? 'decision' : (($i === 10) ? 'end' : 'process')),
+                'next_activity_id' => $isDecision ? null : ($i < 10 ? $i + 1 : null),
+                'yes_activity_id' => $isDecision ? 10 : null,
+                'no_activity_id' => $isDecision ? 5 : null,
+                'input' => 'Dokumen/Kuesioner, Aplikasi Pengolahan, Excel',
+                'waktu' => '7 Hari',
+                'output' => 'Hasil Pengolahan Tahap '.$i,
+                'keterangan' => '',
+            ];
+        }
+
+        $result = $this->paginator->paginate($sop, $executors, $activities);
+        $loopArrow = collect($result['interpage_arrows'])->first(
+            fn ($a) => (int) $a['source_act_idx'] === 8 && (int) $a['tgt_act_idx'] === 4
+        );
+        $this->assertNotNull($loopArrow);
+
+        // Di halaman sumber (halaman aktivitas 9), col 2 terisi konektor utama A & aktivitas 7,
+        // sedangkan col 1 terhalang aktivitas 8 -> konektor B otomatis berpindah ke col 0 yang bebas halangan.
+        $this->assertEquals(0, $loopArrow['out_col']);
+    }
+
+    /**
+     * (n) Pasangan konektor B (keluar & masuk) sejajar di kolom yang sama antar halaman,
+     *     serta memilih sisi berlawanan dari cabang saudara (Ya) agar tidak saling menyilang.
+     */
+    public function test_connector_pair_aligns_in_same_column_across_page_boundary_and_avoids_sibling_branch(): void
+    {
+        $sop = Sop::factory()->create();
+        $executors = [
+            ['id' => 1, 'nama' => 'Kepala BPS'],
+            ['id' => 2, 'nama' => 'Ketua Tim'],
+            ['id' => 3, 'nama' => 'Staf Pelaksana'],
+        ];
+
+        $activities = [];
+        for ($i = 1; $i <= 8; $i++) {
+            $isDecision = ($i === 7);
+            $execId = match (true) {
+                $i === 8 => 1, // Kepala BPS (col 0)
+                $i === 7 => 2, // Ketua Tim (col 1) -> cabang Ya ke col 0, Tidak loop ke No. 4 (col 1)
+                default => 2,  // Ketua Tim (col 1)
+            };
+
+            $activities[] = [
+                'id' => $i,
+                'urutan' => $i,
+                'uraian' => "Aktivitas pengolahan tahap ke-{$i} dengan deskripsi cukup panjang untuk membagi halaman.",
+                'executor_id' => $execId,
+                'shape' => ($i === 1) ? 'start' : ($isDecision ? 'decision' : (($i === 8) ? 'end' : 'process')),
+                'next_activity_id' => $isDecision ? null : ($i < 8 ? $i + 1 : null),
+                'yes_activity_id' => $isDecision ? 8 : null,
+                'no_activity_id' => $isDecision ? 4 : null,
+                'input' => 'Naskah Dinas, Tabel, dan Dokumen Evaluasi Lengkap',
+                'waktu' => '2 Hari',
+                'output' => 'Laporan Hasil Pengolahan '.$i,
+                'keterangan' => '',
+            ];
+        }
+
+        $result = $this->paginator->paginate($sop, $executors, $activities);
+        $this->assertGreaterThanOrEqual(2, $result['total_pages']);
+
+        $loopArrow = collect($result['interpage_arrows'])->first(
+            fn ($a) => (int) $a['source_act_idx'] === 6 && (int) $a['tgt_act_idx'] === 3
+        );
+        $this->assertNotNull($loopArrow, 'Harus ada interpage arrow loop balik dari No. 7 ke No. 4');
+        $this->assertSame($loopArrow['out_col'], $loopArrow['in_col'], 'Konektor B keluar dan masuk harus sejajar di kolom yang sama');
+        $this->assertEquals(2, $loopArrow['out_col'], 'Konektor B harus memilih kolom kanan (col 2) karena cabang Ya ke col 0 dan A di col 1');
+    }
+
+    /**
+     * (o) Konektor B dari bawah halaman yang kembali ke kotak proses yang sisi kirinya sudah dipakai
+     *     panah keluar tidak boleh membuat kepala panah ganda (<--->) atau menembus kotak proses,
+     *     dan bila masuk di sisi kanan bersama loop Tidak lain maka keduanya harus terpisah vertikal.
+     */
+    public function test_bottom_connector_entering_busy_target_box_never_creates_double_arrowhead_or_crosses_box(): void
+    {
+        $sop = Sop::factory()->create();
+        $executors = [
+            ['id' => 1, 'nama' => 'Kepala BPS Kabupaten'],
+            ['id' => 2, 'nama' => 'Ketua Tim'],
+            ['id' => 3, 'nama' => 'Anggota Tim'],
+        ];
+
+        // Susun skenario seperti gambar:
+        // Act 1..3 (col 2), Act 3 = kotak proses target (keluar kiri ke Act 4),
+        // Act 4 = decision (col 1): Tidak -> Act 3, Ya -> Act 5,
+        // Act 5 = decision (col 1): Tidak -> Act 3, Ya -> Act 6 (Hal 2),
+        // Act 6 = decision (col 0): Ya -> Act 7 (end), Tidak -> loop balik ke Act 3 via Connector B (col 2)
+        $activities = [
+            ['id' => 1, 'urutan' => 1, 'uraian' => str_repeat('Tahap awal pengumpulan data ', 4), 'executor_id' => 3, 'shape' => 'start', 'next_activity_id' => 2, 'input' => 'Dokumen', 'waktu' => '1 Hari', 'output' => 'Data'],
+            ['id' => 2, 'urutan' => 2, 'uraian' => str_repeat('Pengumpulan data diseminasi ', 4), 'executor_id' => 3, 'shape' => 'process', 'next_activity_id' => 3, 'input' => 'Dokumen', 'waktu' => '1 Hari', 'output' => 'Data'],
+            ['id' => 3, 'urutan' => 3, 'uraian' => str_repeat('Pembuatan materi diseminasi sesuai template dan ketentuan yang berlaku ', 3), 'executor_id' => 3, 'shape' => 'process', 'next_activity_id' => 4, 'input' => 'Data', 'waktu' => '2 Hari', 'output' => 'Materi'],
+            ['id' => 4, 'urutan' => 4, 'uraian' => str_repeat('Pemeriksaan pedoman pembuatan materi diseminasi ', 3), 'executor_id' => 2, 'shape' => 'decision', 'yes_activity_id' => 5, 'no_activity_id' => 3, 'input' => 'Materi', 'waktu' => '1 Hari', 'output' => 'Catatan'],
+            ['id' => 5, 'urutan' => 5, 'uraian' => str_repeat('Pemeriksaan materi diseminasi lanjutan untuk persetujuan ', 3), 'executor_id' => 2, 'shape' => 'decision', 'yes_activity_id' => 6, 'no_activity_id' => 3, 'input' => 'Materi', 'waktu' => '1 Hari', 'output' => 'Draft'],
+            ['id' => 6, 'urutan' => 6, 'uraian' => str_repeat('Persetujuan materi diseminasi oleh Kepala BPS ', 3), 'executor_id' => 1, 'shape' => 'decision', 'yes_activity_id' => 7, 'no_activity_id' => 3, 'input' => 'Naskah', 'waktu' => '2 Hari', 'output' => 'Persetujuan'],
+            ['id' => 7, 'urutan' => 7, 'uraian' => 'Menyampaikan laporan hasil pengelolaan data', 'executor_id' => 1, 'shape' => 'end', 'next_activity_id' => null, 'input' => 'Laporan', 'waktu' => '20 Menit', 'output' => 'Naskah'],
+        ];
+
+        $result = $this->paginator->paginate($sop, $executors, $activities);
+        $this->assertGreaterThanOrEqual(2, $result['total_pages']);
+
+        $page1 = $result['pages'][0];
+        $targetRow = collect($page1['flowchart']['rows'])->first(
+            fn ($r) => $r['type'] === 'activity' && (int) ($r['shape']['w'] ?? 0) > 0 && (int) ($r['activity']['id'] ?? 0) === 3
+        );
+        $this->assertNotNull($targetRow, 'Target row Act 3 harus ada di Halaman 1');
+
+        $boxLeft = (float) $targetRow['shape']['left'];
+        $boxRight = $boxLeft + (float) $targetRow['shape']['w'];
+
+        // 1. Tidak boleh ada panah masuk di sisi kiri kotak target (karena sisi kiri adalah port keluar ke Act 4)
+        $leftEdgeArrows = collect($targetRow['arrows'])->filter(fn ($a) => ($a['targetEdge'] ?? '') === 'left');
+        $this->assertCount(0, $leftEdgeArrows, 'Tidak boleh ada kepala panah di sisi kiri kotak target (mencegah panah ganda <--->)');
+
+        // 2. Garis horizontal-entry ke sisi kanan tidak boleh menembus bagian dalam kotak target
+        foreach ($targetRow['lines'] as $line) {
+            if (($line['type'] ?? '') === 'horizontal-entry') {
+                $this->assertGreaterThanOrEqual($boxRight - 0.1, min((float) $line['x1'], (float) $line['x2']), 'Garis masuk sisi kanan tidak boleh menembus kotak target');
+            }
+        }
+
+        // 3. Jika ada 2 garis masuk di sisi kanan (dari Tidak Act 5 dan dari Connector B),
+        //    keduanya digabung ke 1 jalur vertikal & 1 kepala panah terpusat agar rapi (bukan 2 kepala panah menumpuk)
+        $rightEdgeArrows = collect($targetRow['arrows'])->filter(fn ($a) => ($a['targetEdge'] ?? '') === 'right')->values();
+        $this->assertLessThanOrEqual(
+            1,
+            $rightEdgeArrows->count(),
+            'Sisi kanan kotak target cukup memiliki 1 kepala panah terpusat'
+        );
+
+        // Pastikan baris konektor B bawah tetap memiliki garis keluar menuju jalur bus target
+        $bottomConnectorRow = collect($page1['flowchart']['rows'])->last();
+        $this->assertEquals('connector', $bottomConnectorRow['type']);
+        $this->assertNotEmpty($bottomConnectorRow['lines'], 'Baris konektor B harus tetap terhubung ke jalur bus target');
     }
 }

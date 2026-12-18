@@ -219,7 +219,7 @@
 
         {{-- Halaman 1: Cover --}}
         <div class="sop-page print-page print-page-cover">
-            @include('sop.partials.cover', ['data' => $sop])
+            @include('sop.partials.cover', ['data' => $sop, 'embedLogoBase64' => true])
         </div>
 
         {{-- Semua halaman tabel dihitung server oleh SopPaginator --}}

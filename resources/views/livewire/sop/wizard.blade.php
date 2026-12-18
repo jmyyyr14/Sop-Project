@@ -104,8 +104,8 @@
         const inputs = document.querySelectorAll('.executor-input');
         if (inputs.length) inputs[inputs.length - 1].focus();
     })"
-    @input="isDirty = true" @change="isDirty = true" wire:poll.60s="refreshEditingLock"
-    class="max-w-[1400px] mx-auto space-y-6 pb-20">
+    @input="isDirty = true" @change="isDirty = true" wire:poll.visible.120s="refreshEditingLock"
+    class="max-w-[1400px] mx-auto space-y-6 pb-6">
     {{-- ══════════════════════════════════════
          PERINGATAN EDITOR AKTIF (SOFT LOCK)
     ═══════════════════════════════════════ --}}
@@ -254,6 +254,7 @@
                         Batal
                     </button>
                     <button type="button" wire:click="confirmDeleteExecutor" wire:loading.attr="disabled"
+                        wire:target="confirmDeleteExecutor"
                         class="btn-danger min-h-[44px] px-4 py-2 cursor-pointer">
                         Ya, Hapus
                     </button>
@@ -297,6 +298,7 @@
                         Batal
                     </button>
                     <button type="button" wire:click="deleteActivity" wire:loading.attr="disabled"
+                        wire:target="deleteActivity"
                         class="btn-danger min-h-[44px] px-4 py-2 cursor-pointer">
                         Ya, Hapus Aktivitas
                     </button>
@@ -344,7 +346,7 @@
                         Batal
                     </button>
                     <button type="button" wire:click="confirmFinalizeRevision" @click="isDirty = false"
-                        wire:loading.attr="disabled"
+                        wire:loading.attr="disabled" wire:target="confirmFinalizeRevision"
                         class="px-5 py-2 min-h-[44px] rounded-xl text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm flex items-center gap-2 cursor-pointer">
                         <span wire:loading.remove wire:target="confirmFinalizeRevision">Simpan &amp; Finalkan
                             Revisi</span>
@@ -596,11 +598,12 @@
             @endif
 
             @if ($step <= 3)
-                <a href="#preview-section"
-                    class="lg:hidden btn-secondary text-xs flex items-center gap-1.5 py-1.5 px-3 min-h-[36px]">
+                <button type="button"
+                    @click="document.getElementById('preview-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' })"
+                    class="lg:hidden btn-secondary text-xs flex items-center gap-1.5 py-1.5 px-3 min-h-[36px] cursor-pointer">
                     <x-icon name="eye" class="w-3.5 h-3.5" />
                     <span>Lihat Preview &darr;</span>
-                </a>
+                </button>
             @endif
 
             <button type="button" @click="showHelpDrawer = true"
@@ -986,7 +989,7 @@
                                             </button>
                                         </div>
                                         <input id="input-teks-di-cover" type="text"
-                                            wire:model.live.debounce.300ms="bagian_tim_kerja"
+                                            wire:model.blur="bagian_tim_kerja"
                                             placeholder="Contoh: Statistik Sosial"
                                             class="w-full min-h-[44px] text-sm rounded-lg border py-2 px-3 bg-surface text-body border-line-strong focus:border-accent-text focus:ring-2 focus:ring-accent-text/20">
                                     </div>
@@ -996,7 +999,7 @@
                             <x-field label="Tim Kerja" for="input-tim-kerja-inovasi" :required="true"
                                 hint="Ketik nama tim kerja atau inisiator pemrakarsa inovasi." :error="$errors->first('bagian_tim_kerja')">
                                 <input id="input-tim-kerja-inovasi" type="text"
-                                    wire:model.live.debounce.300ms="bagian_tim_kerja"
+                                    wire:model.blur="bagian_tim_kerja"
                                     placeholder="Contoh: Humas & Protokol"
                                     class="w-full min-h-[44px] text-sm rounded-lg border py-2 px-3 transition-colors duration-150 text-body
                                        {{ $errors->has('bagian_tim_kerja')
@@ -1023,7 +1026,7 @@
 
                         {{-- ── 3. NAMA SOP ── --}}
                         <x-field label="Nama SOP" for="input-nama-sop" :required="true" :error="$errors->first('nama_sop')">
-                            <input id="input-nama-sop" type="text" wire:model.live.debounce.300ms="nama_sop"
+                            <input id="input-nama-sop" type="text" wire:model.live.debounce.800ms="nama_sop"
                                 placeholder="Contoh: Penyusunan Publikasi Kabupaten Bangka Barat Dalam Angka"
                                 class="w-full min-h-[44px] text-sm rounded-lg border py-2 px-3 transition-colors duration-150 text-body
                                    {{ $errors->has('nama_sop')
@@ -1048,7 +1051,7 @@
                             <x-field label="Tgl Pembuatan" for="input-tgl-pembuatan" :required="true"
                                 :error="$errors->first('tgl_pembuatan')">
                                 <input id="input-tgl-pembuatan" type="date"
-                                    wire:model.live.debounce.300ms="tgl_pembuatan"
+                                    wire:model.change="tgl_pembuatan"
                                     class="w-full min-h-[44px] text-xs rounded-lg border py-2 px-2.5 transition-colors duration-150 text-body
                                        {{ $errors->has('tgl_pembuatan')
                                            ? 'border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-200 bg-danger-bg'
@@ -1058,7 +1061,7 @@
                             {{-- Tgl Revisi (Opsional, tanpa tanda bintang) --}}
                             <x-field label="Tgl Revisi" for="input-tgl-revisi" :required="false" :error="$errors->first('tgl_revisi')">
                                 <input id="input-tgl-revisi" type="date"
-                                    wire:model.live.debounce.300ms="tgl_revisi"
+                                    wire:model.change="tgl_revisi"
                                     class="w-full min-h-[44px] text-xs rounded-lg border py-2 px-2.5 transition-colors duration-150 text-body
                                        {{ $errors->has('tgl_revisi')
                                            ? 'border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-200 bg-danger-bg'
@@ -1069,7 +1072,7 @@
                             <x-field label="Tgl Efektif" for="input-tgl-efektif" :required="true"
                                 :error="$errors->first('tgl_efektif')">
                                 <input id="input-tgl-efektif" type="date"
-                                    wire:model.live.debounce.300ms="tgl_efektif"
+                                    wire:model.change="tgl_efektif"
                                     class="w-full min-h-[44px] text-xs rounded-lg border py-2 px-2.5 transition-colors duration-150 text-body
                                        {{ $errors->has('tgl_efektif')
                                            ? 'border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-200 bg-danger-bg'
@@ -1101,7 +1104,7 @@
                                             &minus;
                                         </button>
                                         <input type="number" id="input-revisi-dasar" min="1" max="99"
-                                            step="1" wire:model.live.debounce.250ms="revisi_dasar"
+                                            step="1" wire:model.live.debounce.800ms="revisi_dasar"
                                             @if ($isNumberLocked) readonly disabled @endif
                                             class="w-14 min-h-[34px] text-center text-xs font-bold rounded-lg border border-line-strong py-1 px-1.5 tabular-nums focus:border-accent-text focus:ring-2 focus:ring-accent-text/20 {{ $isNumberLocked ? 'bg-surface-2 text-muted cursor-not-allowed' : 'bg-surface text-body' }}">
                                         <button type="button" wire:click="incrementRevisiDasar"
@@ -1130,7 +1133,7 @@
                                 <div class="flex flex-col items-end gap-1 shrink-0">
                                     <input type="number" id="input-nomor-tahun" min="2000"
                                         max="{{ (int) now('Asia/Jakarta')->format('Y') + 1 }}" step="1"
-                                        wire:model.live.debounce.250ms="nomor_tahun"
+                                        wire:model.live.debounce.800ms="nomor_tahun"
                                         @if ($isNumberLocked) readonly disabled @endif
                                         class="w-[104px] min-h-[38px] text-center text-sm font-semibold rounded-lg border py-1.5 px-2.5 tabular-nums {{ $isNumberLocked ? 'bg-surface-2 text-muted cursor-not-allowed border-line' : 'bg-surface text-body border-line-strong focus:border-accent-text focus:ring-2 focus:ring-accent-text/20' }}">
 
@@ -1165,7 +1168,7 @@
                                             </label>
                                             <input type="number" id="input-nomor-urut" min="1"
                                                 max="999" step="1"
-                                                wire:model.live.debounce.250ms="nomor_urut" placeholder="Mis. 5"
+                                                wire:model.live.debounce.800ms="nomor_urut" placeholder="Mis. 5"
                                                 @if ($isNumberLocked) readonly disabled @endif
                                                 class="w-24 min-h-[38px] text-center text-sm font-bold rounded-lg border py-1.5 px-2.5 tabular-nums focus:border-accent-text focus:ring-2 focus:ring-accent-text/20 {{ $isNumberLocked ? 'bg-surface-2 text-muted cursor-not-allowed border-line' : ($errors->has('nomor_urut') ? 'border-danger-border bg-danger-bg text-danger-text' : 'bg-surface text-body border-line-strong') }}">
                                         </div>
@@ -1216,7 +1219,7 @@
                         <x-field label="Jabatan Pengesah" for="input-pengesah-jabatan" :required="true"
                             :error="$errors->first('pengesah_jabatan')">
                             <input id="input-pengesah-jabatan" type="text"
-                                wire:model.live.debounce.300ms="pengesah_jabatan"
+                                wire:model.blur="pengesah_jabatan"
                                 placeholder="Contoh: Kepala BPS Kabupaten Bangka Barat"
                                 class="w-full min-h-[44px] text-sm rounded-lg border py-2 px-3 transition-colors duration-150 text-body
                                    {{ $errors->has('pengesah_jabatan')
@@ -1230,7 +1233,7 @@
                             <x-field label="Nama Pejabat" for="input-pengesah-nama" :required="true"
                                 :error="$errors->first('pengesah_nama')">
                                 <input id="input-pengesah-nama" type="text"
-                                    wire:model.live.debounce.300ms="pengesah_nama" placeholder="Nama Lengkap & Gelar"
+                                    wire:model.blur="pengesah_nama" placeholder="Nama Lengkap & Gelar"
                                     class="w-full min-h-[44px] text-sm rounded-lg border py-2 px-3 transition-colors duration-150 text-body
                                        {{ $errors->has('pengesah_nama')
                                            ? 'border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-200 bg-danger-bg'
@@ -1241,7 +1244,7 @@
                             <x-field label="NIP Pejabat" for="input-pengesah-nip" :required="true"
                                 :error="$errors->first('pengesah_nip')">
                                 <input id="input-pengesah-nip" type="text"
-                                    wire:model.live.debounce.300ms="pengesah_nip"
+                                    wire:model.blur="pengesah_nip"
                                     placeholder="Contoh: 19800101 200501 1 001"
                                     class="w-full min-h-[44px] text-sm rounded-lg border py-2 px-3 font-mono transition-colors duration-150 text-body
                                        {{ $errors->has('pengesah_nip')
@@ -1493,7 +1496,7 @@
                                     {{-- Input Nama --}}
                                     <div class="flex-1 min-w-0">
                                         <input type="text"
-                                            wire:model.live.debounce.300ms="executors.{{ $index }}.nama"
+                                            wire:model.blur="executors.{{ $index }}.nama"
                                             placeholder="Ketik nama peran/jabatan (mis. Kepala BPS)..." maxlength="40"
                                             @keydown.enter.prevent="$wire.addExecutor()"
                                             class="executor-input w-full text-sm rounded-lg border py-2.5 px-3 transition-colors duration-150 text-body
@@ -1899,7 +1902,7 @@
                                                 <textarea x-data x-init="$el.style.height = 'auto';
                                                 $el.style.height = ($el.scrollHeight + 4) + 'px'"
                                                     @input="$el.style.height = 'auto'; $el.style.height = ($el.scrollHeight + 4) + 'px'"
-                                                    wire:model.live.debounce.300ms="activities.{{ $index }}.uraian" rows="2"
+                                                    wire:model.blur="activities.{{ $index }}.uraian" rows="2"
                                                     placeholder="Contoh: Mengisi dan menandatangani formulir pengajuan cuti..."
                                                     class="w-full text-sm rounded-lg border py-2.5 px-3 transition-colors duration-150 resize-none text-body
                                                        {{ $errors->has("activities.{$index}.uraian")
@@ -2078,6 +2081,11 @@
                                                                     @endif
                                                                 @endforeach
                                                             </select>
+                                                            <button type="button"
+                                                                wire:click="addActivityAndLinkBranch({{ $index }}, 'yes')"
+                                                                class="inline-flex items-center gap-1 text-[11px] font-semibold text-accent-text hover:underline cursor-pointer pt-0.5">
+                                                                <span>+ Buat aktivitas No. {{ $index + 2 }} &amp; hubungkan ke YA</span>
+                                                            </button>
                                                             @error("activities.{$index}.yes_activity_id")
                                                                 <p class="text-[11px] text-danger-text font-medium">
                                                                     {{ $message }}</p>
@@ -2109,6 +2117,11 @@
                                                                     @endif
                                                                 @endforeach
                                                             </select>
+                                                            <button type="button"
+                                                                wire:click="addActivityAndLinkBranch({{ $index }}, 'no')"
+                                                                class="inline-flex items-center gap-1 text-[11px] font-semibold text-muted hover:text-accent-text hover:underline cursor-pointer pt-0.5">
+                                                                <span>+ Buat aktivitas No. {{ $index + 2 }} &amp; hubungkan ke TIDAK</span>
+                                                            </button>
                                                             @error("activities.{$index}.no_activity_id")
                                                                 <p class="text-[11px] text-danger-text font-medium">
                                                                     {{ $message }}</p>
@@ -2234,7 +2247,7 @@
                                                             Kelengkapan / Masukan (Input)
                                                         </label>
                                                         <input type="text"
-                                                            wire:model.live.debounce.300ms="activities.{{ $index }}.input"
+                                                            wire:model.blur="activities.{{ $index }}.input"
                                                             placeholder="Contoh: Formulir permohonan"
                                                             class="w-full text-xs rounded-lg border py-2 px-2.5 bg-surface text-body
                                                                {{ $errors->has("activities.{$index}.input") ? 'border-rose-400 bg-danger-bg' : 'border-line-strong focus:border-accent-text' }}">
@@ -2250,7 +2263,7 @@
                                                             Waktu Pengerjaan
                                                         </label>
                                                         <input type="text"
-                                                            wire:model.live.debounce.300ms="activities.{{ $index }}.waktu"
+                                                            wire:model.blur="activities.{{ $index }}.waktu"
                                                             placeholder="Contoh: 30 menit"
                                                             class="w-full text-xs rounded-lg border py-2 px-2.5 bg-surface text-body
                                                                {{ $errors->has("activities.{$index}.waktu") ? 'border-rose-400 bg-danger-bg' : 'border-line-strong focus:border-accent-text' }}">
@@ -2266,7 +2279,7 @@
                                                             Hasil / Keluaran (Output)
                                                         </label>
                                                         <input type="text"
-                                                            wire:model.live.debounce.300ms="activities.{{ $index }}.output"
+                                                            wire:model.blur="activities.{{ $index }}.output"
                                                             placeholder="Contoh: Berkas terverifikasi"
                                                             class="w-full text-xs rounded-lg border py-2 px-2.5 bg-surface text-body
                                                                {{ $errors->has("activities.{$index}.output") ? 'border-rose-400 bg-danger-bg' : 'border-line-strong focus:border-accent-text' }}">
@@ -2282,7 +2295,7 @@
                                                             Keterangan
                                                         </label>
                                                         <input type="text"
-                                                            wire:model.live.debounce.300ms="activities.{{ $index }}.keterangan"
+                                                            wire:model.blur="activities.{{ $index }}.keterangan"
                                                             placeholder="Contoh: Surat tugas"
                                                             class="w-full text-xs rounded-lg border py-2 px-2.5 bg-surface text-body
                                                                {{ $errors->has("activities.{$index}.keterangan") ? 'border-rose-400 bg-danger-bg' : 'border-line-strong focus:border-accent-text' }}">
@@ -2364,6 +2377,11 @@
                 id="preview-section" wire:key="sop-preview-section">
                 <div wire:key="sop-preview-card" x-data="{
                     scale: 0.5,
+                    fitScale: 0.5,
+                    manualScale: null,
+                    minScale: 0.4,
+                    maxScale: 1.5,
+                    scaleStep: 0.1,
                     wrapperHeight: 300,
                     lastValidHeight: 300,
                     updateScale() {
@@ -2374,7 +2392,8 @@
                         const sheetWidth = sheet.scrollWidth || 1047;
                         const sheetHeight = sheet.scrollHeight;
                         if (containerWidth > 0 && sheetWidth > 0) {
-                            this.scale = Math.min(1, containerWidth / sheetWidth);
+                            this.fitScale = Math.min(1, containerWidth / sheetWidth);
+                            this.scale = this.manualScale !== null ? this.manualScale : this.fitScale;
                             if (sheetHeight > 0) {
                                 this.lastValidHeight = Math.ceil(sheetHeight * this.scale);
                                 this.wrapperHeight = this.lastValidHeight;
@@ -2383,6 +2402,20 @@
                                 requestAnimationFrame(() => this.updateScale());
                             }
                         }
+                    },
+                    zoomIn() {
+                        const base = this.manualScale !== null ? this.manualScale : this.fitScale;
+                        this.manualScale = Math.min(this.maxScale, Math.round((base + this.scaleStep) * 100) / 100);
+                        this.updateScale();
+                    },
+                    zoomOut() {
+                        const base = this.manualScale !== null ? this.manualScale : this.fitScale;
+                        this.manualScale = Math.max(this.minScale, Math.round((base - this.scaleStep) * 100) / 100);
+                        this.updateScale();
+                    },
+                    resetZoom() {
+                        this.manualScale = null;
+                        this.updateScale();
                     },
                     scheduleUpdate() {
                         this.$nextTick(() => requestAnimationFrame(() => this.updateScale()));
@@ -2403,7 +2436,7 @@
                 }"
                     x-effect="scheduleUpdate()" class="card p-4 sm:p-5">
                     {{-- Header Pratinjau --}}
-                    <div class="flex items-center justify-between pb-3 mb-3 border-b border-line">
+                    <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-line">
                         <div class="flex items-center gap-2.5">
                             <h3 class="text-sm font-bold text-body">
                                 {{ $step === 1 ? 'Pratinjau Cover' : 'Pratinjau Tabel SOP' }}
@@ -2415,26 +2448,48 @@
                             </span>
                         </div>
 
-                        <div class="flex items-center gap-2">
-                            @if ($step === 1)
-                                <button type="button" @click="$dispatch('open-cover-modal')"
-                                    class="text-xs font-semibold text-accent-text hover:underline inline-flex items-center gap-1 cursor-pointer">
-                                    <x-icon name="arrows-pointing-out" class="w-4 h-4" /> Perbesar
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <button type="button" @click="$dispatch('open-preview-modal')"
+                                class="text-xs font-semibold text-accent-text hover:underline inline-flex items-center gap-1 cursor-pointer">
+                                <x-icon name="arrows-pointing-out" class="w-4 h-4" /> Perbesar
+                            </button>
+                            @if ($step === 2 || $step === 3)
+                                <div class="inline-flex items-center gap-1 bg-surface-2 border border-line rounded-lg p-0.5">
+                                    <button type="button" @click="zoomOut()" :disabled="scale <= minScale"
+                                        aria-label="Perkecil skala" title="Perkecil skala"
+                                        class="w-6 h-6 inline-flex items-center justify-center rounded text-xs font-bold text-body hover:bg-surface disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                                        &minus;
+                                    </button>
+                                    <button type="button" @click="resetZoom()"
+                                        title="Klik untuk kembalikan ke skala otomatis"
+                                        class="text-xs font-mono font-semibold text-body px-1.5 py-0.5 rounded hover:bg-surface cursor-pointer"
+                                        x-text="`${Math.round(scale * 100)}%`"></button>
+                                    <button type="button" @click="zoomIn()" :disabled="scale >= maxScale"
+                                        aria-label="Perbesar skala" title="Perbesar skala"
+                                        class="w-6 h-6 inline-flex items-center justify-center rounded text-xs font-bold text-body hover:bg-surface disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+                                        +
+                                    </button>
+                                </div>
+                                <button type="button" x-show="manualScale !== null" x-cloak @click="resetZoom()"
+                                    class="text-[11px] font-semibold text-muted hover:text-accent-text hover:underline cursor-pointer">
+                                    Pas
                                 </button>
+                            @else
+                                <span class="text-xs text-muted font-medium">Skala:</span>
+                                <span
+                                    class="text-xs font-mono font-semibold text-body bg-surface-2 border border-line px-2 py-0.5 rounded"
+                                    x-text="`${Math.round(scale * 100)}%`"></span>
                             @endif
-                            <span class="text-xs text-muted font-medium">Skala:</span>
-                            <span
-                                class="text-xs font-mono font-semibold text-body bg-surface-2 border border-line px-2 py-0.5 rounded"
-                                x-text="`${Math.round(scale * 100)}%`"></span>
                         </div>
                     </div>
 
                     {{-- Area Pratinjau Lembar Dokumen --}}
                     <div x-ref="previewContainer" wire:key="sop-preview-container"
-                        class="w-full overflow-hidden bg-surface-2 p-4 rounded-xl border border-line flex items-start shadow-inner">
-                        <div :style="`height: ${wrapperHeight}px; width: ${Math.max(1, (previewSheet?.scrollWidth || 1047) * scale)}px;`"
-                            class="relative">
-                            <div x-ref="previewSheet" wire:key="sop-preview-sheet"
+                        :class="manualScale !== null && manualScale > fitScale ? 'overflow-auto' : 'overflow-hidden'"
+                        class="w-full bg-surface-2 p-4 rounded-xl border border-line flex items-start shadow-inner">
+                        <div :style="`height: ${wrapperHeight}px; width: ${Math.max(1, ($refs.previewSheet?.scrollWidth || 1047) * scale)}px;`"
+                            class="relative shrink-0">
+                            <div x-ref="previewSheet" id="sop-preview-sheet-content" wire:key="sop-preview-sheet"
                                 class="sop-paper-sheet bg-white shadow-xl"
                                 :style="`width: 1047px; transform: scale(${scale}); transform-origin: top left; visibility: ${scale > 0 ? 'visible' : 'hidden'};`">
                                 @if ($step === 1)
@@ -2460,36 +2515,6 @@
                         </div>
                     </div>
 
-                    {{-- Modal Preview Cover --}}
-                    @if ($step === 1)
-                        <template x-teleport="body">
-                            <div x-data="{ showModal: false }"
-                                @open-cover-modal.window="showModal = true; document.body.style.overflow = 'hidden';"
-                                @close-modal.window="showModal = false; document.body.style.overflow = '';"
-                                x-show="showModal" x-cloak
-                                class="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
-                                @keydown.escape.window="$dispatch('close-modal')">
-                                <div @click.away="$dispatch('close-modal')"
-                                    class="bg-surface text-body border border-line rounded-2xl p-6 w-full max-w-[1100px] max-h-[90vh] flex flex-col shadow-2xl"
-                                    x-init="$watch('showModal', val => val ? $nextTick(() => $refs.closeBtn.focus()) : null)">
-                                    <div class="flex justify-between items-center mb-4 shrink-0">
-                                        <h3 class="font-bold text-lg text-body">Pratinjau Cover Penuh</h3>
-                                        <button x-ref="closeBtn" @click="$dispatch('close-modal')"
-                                            class="text-muted hover:text-body p-2 rounded-full hover:bg-surface-2">
-                                            <x-icon name="x-mark" class="w-6 h-6" />
-                                        </button>
-                                    </div>
-                                    <div
-                                        class="flex-1 overflow-auto flex justify-center p-4 bg-surface-2 rounded-xl border border-line">
-                                        <div class="sop-paper-sheet bg-white shadow-xl">
-                                            @include('sop.partials.cover', ['data' => $coverData])
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </template>
-                    @endif
-
                     @if ($step === 3 && !empty($pagination['interpage_arrows']))
                         <p
                             class="no-print print:hidden text-xs text-muted text-center mt-2.5 flex items-center justify-center gap-1.5 flex-wrap">
@@ -2509,6 +2534,93 @@
                 </div>
             </div>
 
+        </div>
+
+        {{-- Modal Preview Penuh (Langkah 1, 2, & 3, salin DOM pratinjau agar tidak render ulang di server) --}}
+        <div wire:key="sop-fullscreen-preview-modal" x-data="{
+            showModal: false,
+            modalScale: 1,
+            modalHeight: 0,
+            openModal() {
+                this.showModal = true;
+                this.modalScale = 1;
+                this.$nextTick(() => {
+                    const src = document.getElementById('sop-preview-sheet-content');
+                    if (src && this.$refs.modalSheet) {
+                        this.$refs.modalSheet.innerHTML = src.innerHTML;
+                    }
+                    this.updateModalSize();
+                    this.$refs.closeBtn?.focus();
+                });
+            },
+            closeModal() {
+                this.showModal = false;
+                if (this.$refs.modalSheet) {
+                    this.$refs.modalSheet.innerHTML = '';
+                }
+            },
+            updateModalSize() {
+                const sheet = this.$refs.modalSheet;
+                if (!sheet) return;
+                this.modalHeight = Math.ceil((sheet.scrollHeight || 720) * this.modalScale);
+            }
+        }"
+            @open-preview-modal.window="openModal()"
+            @open-cover-modal.window="openModal()"
+            @close-modal.window="closeModal()"
+            x-show="showModal" x-cloak style="display: none;"
+            :class="!showModal ? 'pointer-events-none' : ''"
+            class="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
+            @keydown.escape.window="if (showModal) { closeModal(); }">
+            <div @click.away="if (showModal) { closeModal(); }"
+                class="bg-surface text-body border border-line rounded-2xl p-6 w-full max-w-[1160px] max-h-[90vh] flex flex-col shadow-2xl">
+                <div class="flex flex-wrap justify-between items-center gap-3 mb-4 shrink-0">
+                    <h3 class="font-bold text-lg text-body">
+                        {{ $step === 1 ? 'Pratinjau Cover Penuh' : 'Pratinjau Tabel SOP Penuh' }}
+                    </h3>
+                    <div class="flex items-center gap-2">
+                        @if ($step !== 1)
+                            <div class="inline-flex items-center gap-1 bg-surface-2 border border-line rounded-lg p-0.5">
+                                <button type="button"
+                                    @click="modalScale = Math.max(0.6, Math.round((modalScale - 0.1) * 100) / 100); $nextTick(() => updateModalSize())"
+                                    :disabled="modalScale <= 0.6"
+                                    aria-label="Perkecil skala modal"
+                                    class="w-7 h-7 inline-flex items-center justify-center rounded text-xs font-bold text-body hover:bg-surface disabled:opacity-40 cursor-pointer">
+                                    &minus;
+                                </button>
+                                <button type="button"
+                                    @click="modalScale = 1; $nextTick(() => updateModalSize())"
+                                    class="text-xs font-mono font-semibold text-body px-2 py-0.5 rounded hover:bg-surface cursor-pointer"
+                                    x-text="`${Math.round(modalScale * 100)}%`"></button>
+                                <button type="button"
+                                    @click="modalScale = Math.min(1.5, Math.round((modalScale + 0.1) * 100) / 100); $nextTick(() => updateModalSize())"
+                                    :disabled="modalScale >= 1.5"
+                                    aria-label="Perbesar skala modal"
+                                    class="w-7 h-7 inline-flex items-center justify-center rounded text-xs font-bold text-body hover:bg-surface disabled:opacity-40 cursor-pointer">
+                                    +
+                                </button>
+                            </div>
+                        @endif
+                        <button type="button" x-ref="closeBtn" @click="closeModal()"
+                            class="text-muted hover:text-body p-2 rounded-full hover:bg-surface-2 cursor-pointer">
+                            <x-icon name="x-mark" class="w-6 h-6" />
+                        </button>
+                    </div>
+                </div>
+                <div
+                    class="flex-1 overflow-auto flex justify-center p-4 bg-surface-2 rounded-xl border border-line">
+                    @if ($step === 1)
+                        <div x-ref="modalSheet" class="sop-paper-sheet bg-white shadow-xl"></div>
+                    @else
+                        <div :style="`width: ${Math.ceil(1047 * modalScale)}px; height: ${modalHeight > 0 ? modalHeight + 'px' : 'auto'};`"
+                            class="relative shrink-0">
+                            <div x-ref="modalSheet"
+                                class="sop-paper-sheet bg-white shadow-xl space-y-6"
+                                :style="`width: 1047px; transform: scale(${modalScale}); transform-origin: top left;`"></div>
+                        </div>
+                    @endif
+                </div>
+            </div>
         </div>
     @elseif ($step === 4)
         {{-- ══════════════════════════════════════
@@ -2759,14 +2871,14 @@
                     </button>
 
                     <button type="button" wire:click="saveAsDraftAndExit" @click="isDirty = false"
-                        wire:loading.attr="disabled"
+                        wire:loading.attr="disabled" wire:target="saveAsDraftAndExit"
                         class="btn-secondary text-sm sm:text-base px-5 py-3 flex items-center gap-2 font-semibold bg-surface cursor-pointer">
                         <x-icon name="document-text" class="w-4 h-4" />
                         <span wire:loading.remove wire:target="saveAsDraftAndExit">Simpan sebagai Draft</span>
                         <span wire:loading wire:target="saveAsDraftAndExit">Menyimpan Draft...</span>
                     </button>
 
-                    <button type="button" wire:click="finalize" wire:loading.attr="disabled"
+                    <button type="button" wire:click="finalize" wire:loading.attr="disabled" wire:target="finalize"
                         class="px-7 py-3 rounded-xl text-sm sm:text-base font-bold text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-2.5 shadow-md hover:shadow-lg transition-all cursor-pointer {{ !$isAllValid ? 'opacity-80' : '' }}">
                         <svg wire:loading.remove wire:target="finalize" class="w-5 h-5" fill="none"
                             stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
@@ -2850,7 +2962,7 @@
     {{-- ══════════════════════════════════════
          STICKY BOTTOM ACTION BAR
     ═══════════════════════════════════════ --}}
-    <div wire:poll.30s="autosave"
+    <div wire:poll.visible.60s="autosave"
         class="sticky bottom-4 z-30 bg-surface/95 backdrop-blur-md border border-line shadow-xl rounded-2xl p-4 sm:px-6 transition-all">
         <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
             {{-- Indikator Status Simpan --}}
@@ -2905,7 +3017,7 @@
                     @endif
 
                     <button type="button" wire:click="saveAsDraftAndExit" @click="isDirty = false"
-                        wire:loading.attr="disabled"
+                        wire:loading.attr="disabled" wire:target="saveAsDraftAndExit"
                         class="btn-secondary text-sm px-4 py-2 flex items-center gap-1.5 font-semibold cursor-pointer">
                         <x-icon name="document-text" class="w-4 h-4" />
                         <span wire:loading.remove wire:target="saveAsDraftAndExit">Simpan sebagai Draft</span>
@@ -2913,7 +3025,7 @@
                     </button>
 
                     <button type="button" wire:click="finalize" @click="isDirty = false"
-                        wire:loading.attr="disabled"
+                        wire:loading.attr="disabled" wire:target="finalize"
                         class="px-5 py-2 rounded-lg text-sm font-bold text-white bg-emerald-600 hover:bg-emerald-700 flex items-center gap-2 shadow-sm cursor-pointer {{ !$isAllValid ? 'opacity-80' : '' }}">
                         <span wire:loading.remove wire:target="finalize">Simpan &amp; Selesai</span>
                         <span wire:loading wire:target="finalize">Menyimpan...</span>
@@ -2949,6 +3061,7 @@
                     {{-- Tombol Kembali (aktif di langkah 2 dan langkah 3) --}}
                     @if ($step > 1)
                         <button type="button" wire:click="previousStep" wire:loading.attr="disabled"
+                            wire:target="previousStep"
                             class="btn-secondary text-sm px-4 py-2 flex items-center gap-1.5 cursor-pointer">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -2970,6 +3083,7 @@
 
                     {{-- Simpan Draft --}}
                     <button type="button" wire:click="saveDraft(false)" wire:loading.attr="disabled"
+                        wire:target="saveDraft"
                         class="btn-secondary text-sm px-4 py-2 flex items-center gap-1.5 cursor-pointer">
                         <svg wire:loading.remove wire:target="saveDraft" class="w-4 h-4" fill="none"
                             stroke="currentColor" viewBox="0 0 24 24">
@@ -2987,6 +3101,7 @@
 
                     {{-- Lanjut ke Langkah Berikutnya --}}
                     <button type="button" wire:click="nextStep" wire:loading.attr="disabled"
+                        wire:target="nextStep"
                         class="btn-primary text-sm px-5 py-2 flex items-center gap-2 cursor-pointer shadow-md hover:shadow-lg">
                         <span wire:loading.remove wire:target="nextStep">Lanjut</span>
                         <span wire:loading wire:target="nextStep">Memvalidasi...</span>

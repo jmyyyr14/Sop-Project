@@ -42,12 +42,8 @@ class SopPolicy
      */
     public function create(User $user): bool
     {
-        if ($user->isAdmin()) {
+        if ($user->isAdmin() || $user->isPimpinan()) {
             return true;
-        }
-
-        if ($user->isPimpinan()) {
-            return false;
         }
 
         return $user->hasAssignedTeam();
@@ -62,7 +58,11 @@ class SopPolicy
             return true;
         }
 
-        if ($user->isPimpinan() || ! $user->hasAssignedTeam()) {
+        if ($user->isPimpinan()) {
+            return (int) $sop->user_id === (int) $user->id;
+        }
+
+        if (! $user->hasAssignedTeam()) {
             return false;
         }
 
@@ -95,7 +95,11 @@ class SopPolicy
             return true;
         }
 
-        if ($user->isPimpinan() || ! $user->hasAssignedTeam()) {
+        if ($user->isPimpinan()) {
+            return (int) $sop->user_id === (int) $user->id && $sop->isDraft();
+        }
+
+        if (! $user->hasAssignedTeam()) {
             return false;
         }
 
@@ -107,7 +111,7 @@ class SopPolicy
      */
     public function viewTrash(User $user): bool
     {
-        return $user->isAdmin() || $user->hasAssignedTeam();
+        return $user->isAdmin() || $user->isPimpinan() || $user->hasAssignedTeam();
     }
 
     /**
@@ -119,7 +123,11 @@ class SopPolicy
             return true;
         }
 
-        if ($user->isPimpinan() || ! $user->hasAssignedTeam()) {
+        if ($user->isPimpinan()) {
+            return (int) $sop->user_id === (int) $user->id;
+        }
+
+        if (! $user->hasAssignedTeam()) {
             return false;
         }
 

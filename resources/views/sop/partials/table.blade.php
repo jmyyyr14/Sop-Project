@@ -33,6 +33,8 @@ $widths = [
 .print-page-table th { background: #d9d9d9; text-align: center; vertical-align: middle; font-weight: bold; }
 .print-page-table td { vertical-align: middle; }
 .print-page-table .header-cell { overflow: hidden; height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; font-weight: bold; padding: 0.5mm 1mm; font-size: {{ $config['typography']['font_size_pt'] }}pt; }
+.print-page-table th.header-span-top { vertical-align: top; }
+.print-page-table .header-cell-top { height: {{ $config['header']['row1_height_mm'] }}mm; }
 .print-page-table .cell { overflow: hidden; height: 100%; padding: 2mm 1.5mm; font-size: {{ $config['typography']['font_size_pt'] }}pt; line-height: {{ $config['typography']['line_height_mm'] }}mm; word-break: break-word; }
 .print-page-table .flow-svg { position: absolute; left: 0; top: 0; width: 277mm; pointer-events: none; overflow: visible; z-index: 2; }
 .sop-cell-executor { overflow: visible !important; }
@@ -59,17 +61,20 @@ $widths = [
             </colgroup>
             <thead>
                 <tr style="height: {{ $config['header']['row1_height_mm'] }}mm; max-height: {{ $config['header']['row1_height_mm'] }}mm;">
-                    <th rowspan="2" style="height: 17mm; max-height: 17mm; width: {{ $widths['no'] }}mm;">
-                        <div class="header-cell">No</div>
+                    <th rowspan="2" class="header-span-top" style="height: 17mm; max-height: 17mm; width: {{ $widths['no'] }}mm;">
+                        <div class="header-cell header-cell-top">No.</div>
                     </th>
-                    <th rowspan="2" style="height: 17mm; max-height: 17mm; width: {{ $widths['activity'] }}mm;">
-                        <div class="header-cell">Aktivitas</div>
+                    <th rowspan="2" class="header-span-top" style="height: 17mm; max-height: 17mm; width: {{ $widths['activity'] }}mm;">
+                        <div class="header-cell header-cell-top">Kegiatan</div>
                     </th>
                     <th colspan="{{ $numExecutors }}" style="height: {{ $config['header']['row1_height_mm'] }}mm; max-height: {{ $config['header']['row1_height_mm'] }}mm;">
                         <div class="header-cell">Pelaksana</div>
                     </th>
-                    <th colspan="4" style="height: {{ $config['header']['row1_height_mm'] }}mm; max-height: {{ $config['header']['row1_height_mm'] }}mm;">
+                    <th colspan="3" style="height: {{ $config['header']['row1_height_mm'] }}mm; max-height: {{ $config['header']['row1_height_mm'] }}mm;">
                         <div class="header-cell">Mutu Baku</div>
+                    </th>
+                    <th rowspan="2" class="header-span-top" style="height: 17mm; max-height: 17mm; width: {{ $widths['mutu'] }}mm;">
+                        <div class="header-cell header-cell-top">Keterangan</div>
                     </th>
                 </tr>
                 <tr style="height: {{ $config['header']['row2_height_mm'] }}mm; max-height: {{ $config['header']['row2_height_mm'] }}mm;">
@@ -86,9 +91,6 @@ $widths = [
                     </th>
                     <th style="height: {{ $config['header']['row2_height_mm'] }}mm; max-height: {{ $config['header']['row2_height_mm'] }}mm; width: {{ $widths['mutu'] }}mm;">
                         <div class="header-cell">Output</div>
-                    </th>
-                    <th style="height: {{ $config['header']['row2_height_mm'] }}mm; max-height: {{ $config['header']['row2_height_mm'] }}mm; width: {{ $widths['mutu'] }}mm;">
-                        <div class="header-cell">Keterangan</div>
                     </th>
                 </tr>
                 <tr style="height: {{ $config['header']['row3_height_mm'] }}mm; max-height: {{ $config['header']['row3_height_mm'] }}mm;">

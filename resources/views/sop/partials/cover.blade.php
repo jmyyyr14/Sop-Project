@@ -59,14 +59,27 @@
     $peralatan           = $getList('peralatan');
     $peringatan          = $getList('peringatan');
     $pencatatanPendataan = $getList('pencatatan_pendataan');
+    $kelasKepadatan      = \App\Support\Cover::kelasKepadatanDaftar(
+        $dasarHukum,
+        $kualifikasiPelaksana,
+        $keterkaitan,
+        $peralatan,
+        $peringatan,
+        $pencatatanPendataan
+    );
 
-    if (empty($GLOBALS['__sop_logo_base64'])) {
-        $logoPath = public_path('images/logo-bps.png');
-        $GLOBALS['__sop_logo_base64'] = file_exists($logoPath)
-            ? 'data:image/png;base64,' . base64_encode(file_get_contents($logoPath))
-            : asset('images/logo-bps.png');
+    $embedLogoBase64 = (bool) ($embedLogoBase64 ?? false);
+    if ($embedLogoBase64) {
+        if (empty($GLOBALS['__sop_logo_base64'])) {
+            $logoPath = public_path('images/logo-bps.png');
+            $GLOBALS['__sop_logo_base64'] = file_exists($logoPath)
+                ? 'data:image/png;base64,' . base64_encode(file_get_contents($logoPath))
+                : asset('images/logo-bps.png');
+        }
+        $logoSrc = $GLOBALS['__sop_logo_base64'];
+    } else {
+        $logoSrc = asset('images/logo-bps.png');
     }
-    $logoSrc = $GLOBALS['__sop_logo_base64'];
 @endphp
 
 <style>
@@ -470,6 +483,75 @@
     overflow-wrap: anywhere;
 }
 
+/* Kepadatan daftar adaptif agar seluruh 6 kotak tetap muat dalam 1 halaman A4 landscape */
+.sop-cover-sheet.sop-cover-density-padat .sop-box-cell,
+.sop-cover-sheet.sop-cover-density-sangat-padat .sop-box-cell,
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-box-cell {
+    height: auto !important;
+}
+
+.sop-cover-sheet.sop-cover-density-padat .sop-cover-bottom-table tr:last-child .sop-box-cell,
+.sop-cover-sheet.sop-cover-density-sangat-padat .sop-cover-bottom-table tr:last-child .sop-box-cell,
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-bottom-table tr:last-child .sop-box-cell {
+    height: 100% !important;
+}
+
+.sop-cover-sheet.sop-cover-density-padat .sop-cover-list {
+    font-size: 8pt;
+    line-height: 1.18;
+}
+.sop-cover-sheet.sop-cover-density-padat .sop-cover-box-header {
+    height: 19px;
+    min-height: 19px;
+    max-height: 19px;
+    font-size: 8.5pt;
+}
+.sop-cover-sheet.sop-cover-density-padat .sop-cover-box-body {
+    padding: 3px 7px;
+}
+
+.sop-cover-sheet.sop-cover-density-sangat-padat .sop-cover-list {
+    font-size: 7.2pt;
+    line-height: 1.14;
+}
+.sop-cover-sheet.sop-cover-density-sangat-padat .sop-cover-box-header {
+    height: 17px;
+    min-height: 17px;
+    max-height: 17px;
+    font-size: 8pt;
+}
+.sop-cover-sheet.sop-cover-density-sangat-padat .sop-cover-box-body {
+    padding: 2px 6px;
+}
+
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-top-table,
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-left-cell,
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-right-cell,
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-meta-grid {
+    height: 66mm;
+    max-height: 66mm;
+}
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-logo-img {
+    height: 74px;
+    margin-bottom: 8px;
+}
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-row-disahkan {
+    min-height: 20mm;
+}
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-list {
+    font-size: 6.5pt;
+    line-height: 1.1;
+}
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-box-header {
+    height: 15px;
+    min-height: 15px;
+    max-height: 15px;
+    font-size: 7.5pt;
+}
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-box-body {
+    padding: 1.5px 6px;
+}
+
 @media print {
     html, body {
         margin: 0 !important;
@@ -500,7 +582,7 @@
 }
 </style>
 
-<div class="sop-cover-sheet">
+<div class="sop-cover-sheet {{ $kelasKepadatan }}">
     {{-- BARIS ATAS: Tabel 2 Sel (Kiri Logo & Instansi 50%, Kanan Tabel Info 50%) --}}
     <table class="sop-cover-top-table">
         <colgroup>

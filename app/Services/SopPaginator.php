@@ -178,6 +178,12 @@ class SopPaginator
             return [];
         };
 
+        $actCols = [];
+        foreach ($actList as $idx => $actItem) {
+            $exId = (string) ($actItem['executor_id'] ?? (is_object($actItem) ? ($actItem->executor_id ?? '') : '') ?? '');
+            $actCols[$idx] = $executorColMap[$exId] ?? 0;
+        }
+
         // Height constants
         $connectorHeightMM = (float) ($this->config['row']['connector_height_mm'] ?? 12.0);
         $availableContentHeight = $this->pageHeightMM - $this->headerTotalHeightMM;
@@ -301,111 +307,151 @@ class SopPaginator
             }
             unset($arr);
 
-            // Determine connector placement for OUT and IN:
-            // Rules:
-            // 1. Never any activity rows between connector and activity.
-            // 2. Edge:
-            //    - Source is last activity on its page -> 'baris-konektor' at page bottom (col = target_col).
-            //    - Target is first activity on its page -> 'baris-konektor' at page top (col = target_col).
-            // 3. Inline ('sebaris'):
-            //    - OUT: adjacent column on same row (col +- 1).
-            //    - IN: adjacent column on same row (utamakan kiri).
-            //    Fallback 3e: if no adjacent column available (numExecutors=1 or columns occupied) ->
-            //    insert 12mm connector row immediately after (OUT) or immediately before (IN) on own column.
-            $occupiedInline = []; // actIdx => [col => true]
+            // Unified page-edge ('baris-konektor') placement with obstacle-aware column selection:
+            // - Forward jumps (dst_page > src_page): OUT at bottom of src_page, IN at top of dst_page.
+            // - Backward loops (dst_page < src_page): OUT at top of src_page, IN at bottom of dst_page.
+            // Boundary-adjacent connectors (last row on page for bottom, first row for top) are placed
+            // first so primary sequential connectors claim target_col before secondary/loop connectors.
+            $occupiedTopCols = [];    // pageIdx => [col => true]
+            $occupiedBottomCols = []; // pageIdx => [col => true]
 
-            foreach ($interpageArrows as &$arr) {
-                $srcPageRows = $pages[$arr['src_page']] ?? [];
-                $isSrcLast = (! empty($srcPageRows) && $arr['src_act_idx'] === end($srcPageRows));
+            $order = array_keys($interpageArrows);
+            usort($order, function (int $a, int $b) use ($interpageArrows, $pages): int {
+                $arrA = $interpageArrows[$a];
+                $arrB = $interpageArrows[$b];
+                $backA = $arrA['dst_page'] < $arrA['src_page'];
+                $backB = $arrB['dst_page'] < $arrB['src_page'];
+                $srcRowsA = $pages[$arrA['src_page']] ?? [];
+                $srcRowsB = $pages[$arrB['src_page']] ?? [];
+                $dstRowsA = $pages[$arrA['dst_page']] ?? [];
+                $dstRowsB = $pages[$arrB['dst_page']] ?? [];
 
-                if ($isSrcLast) {
-                    $arr['out_placement'] = 'baris-konektor';
-                    $arr['out_col'] = $arr['target_col'];
-                    $arr['out_side'] = null;
-                } else {
-                    $sCol = $arr['source_col'];
-                    $tCol = $arr['target_col'];
-                    $pickedCol = null;
-                    $pickedSide = null;
+                $isBoundaryA = $backA
+                    ? ((! empty($srcRowsA) && $arrA['src_act_idx'] === $srcRowsA[0]) || (! empty($dstRowsA) && $arrA['tgt_act_idx'] === end($dstRowsA)))
+                    : ((! empty($srcRowsA) && $arrA['src_act_idx'] === end($srcRowsA)) || (! empty($dstRowsA) && $arrA['tgt_act_idx'] === $dstRowsA[0]));
+                $isBoundaryB = $backB
+                    ? ((! empty($srcRowsB) && $arrB['src_act_idx'] === $srcRowsB[0]) || (! empty($dstRowsB) && $arrB['tgt_act_idx'] === end($dstRowsB)))
+                    : ((! empty($srcRowsB) && $arrB['src_act_idx'] === end($srcRowsB)) || (! empty($dstRowsB) && $arrB['tgt_act_idx'] === $dstRowsB[0]));
 
-                    $srcActObj = $actList->get($arr['src_act_idx']);
-                    $manualSideRaw = null;
-                    if (($arr['branch_label'] ?? null) === 'Ya') {
-                        $manualSideRaw = is_array($srcActObj) ? ($srcActObj['yes_side'] ?? null) : ($srcActObj->yes_side ?? null);
-                    } elseif (($arr['branch_label'] ?? null) === 'Tidak') {
-                        $manualSideRaw = is_array($srcActObj) ? ($srcActObj['no_side'] ?? null) : ($srcActObj->no_side ?? null);
-                    }
+                if ($isBoundaryA !== $isBoundaryB) {
+                    return $isBoundaryA ? -1 : 1;
+                }
 
-                    if ($manualSideRaw === 'kiri' && ($sCol - 1 >= 0) && ! isset($occupiedInline[$arr['src_act_idx']][$sCol - 1])) {
-                        $pickedCol = $sCol - 1;
-                        $pickedSide = 'left';
-                    } elseif ($manualSideRaw === 'kanan' && ($sCol + 1 < $numExecutors) && ! isset($occupiedInline[$arr['src_act_idx']][$sCol + 1])) {
-                        $pickedCol = $sCol + 1;
-                        $pickedSide = 'right';
-                    } elseif ($tCol < $sCol && ($sCol - 1 >= 0) && ! isset($occupiedInline[$arr['src_act_idx']][$sCol - 1])) {
-                        $pickedCol = $sCol - 1;
-                        $pickedSide = 'left';
-                    } elseif ($tCol > $sCol && ($sCol + 1 < $numExecutors) && ! isset($occupiedInline[$arr['src_act_idx']][$sCol + 1])) {
-                        $pickedCol = $sCol + 1;
-                        $pickedSide = 'right';
-                    } elseif (($sCol + 1 < $numExecutors) && ! isset($occupiedInline[$arr['src_act_idx']][$sCol + 1])) {
-                        $pickedCol = $sCol + 1;
-                        $pickedSide = 'right';
-                    } elseif (($sCol - 1 >= 0) && ! isset($occupiedInline[$arr['src_act_idx']][$sCol - 1])) {
-                        $pickedCol = $sCol - 1;
-                        $pickedSide = 'left';
-                    }
+                return $a <=> $b;
+            });
 
-                    if ($pickedCol !== null) {
-                        $arr['out_placement'] = 'sebaris';
-                        $arr['out_col'] = $pickedCol;
-                        $arr['out_side'] = $pickedSide;
-                        $occupiedInline[$arr['src_act_idx']][$pickedCol] = true;
-                    } else {
-                        // Fallback 3e: insert row immediately after
-                        $arr['out_placement'] = 'baris-konektor-sisip';
-                        $arr['out_col'] = $sCol;
-                        $arr['out_side'] = null;
+            foreach ($order as $idx) {
+                $arr = &$interpageArrows[$idx];
+                $isBackward = $arr['dst_page'] < $arr['src_page'];
+                $outEdge = $isBackward ? 'top' : 'bottom';
+                $inEdge = $isBackward ? 'bottom' : 'top';
+                $srcPage = $arr['src_page'];
+                $dstPage = $arr['dst_page'];
+                $srcPageRows = $pages[$srcPage] ?? [];
+                $dstPageRows = $pages[$dstPage] ?? [];
+
+                $isBoundaryOut = $isBackward
+                    ? (! empty($srcPageRows) && $arr['src_act_idx'] === $srcPageRows[0])
+                    : (! empty($srcPageRows) && $arr['src_act_idx'] === end($srcPageRows));
+
+                $srcActObj = $actList->get($arr['src_act_idx']);
+                $manualSideRaw = null;
+                if (($arr['branch_label'] ?? null) === 'Ya') {
+                    $manualSideRaw = is_array($srcActObj) ? ($srcActObj['yes_side'] ?? null) : ($srcActObj->yes_side ?? null);
+                } elseif (($arr['branch_label'] ?? null) === 'Tidak') {
+                    $manualSideRaw = is_array($srcActObj) ? ($srcActObj['no_side'] ?? null) : ($srcActObj->no_side ?? null);
+                }
+
+                $siblingCol = null;
+                if (! empty($arr['branch_label'])) {
+                    foreach ($getBranches($arr['src_act_idx']) as $sib) {
+                        if (($sib['label'] ?? null) !== $arr['branch_label'] && isset($sib['target_idx'])) {
+                            $siblingCol = $actCols[$sib['target_idx']] ?? null;
+                            break;
+                        }
                     }
                 }
 
-                $dstPageRows = $pages[$arr['dst_page']] ?? [];
-                $isTgtFirst = (! empty($dstPageRows) && $arr['tgt_act_idx'] === $dstPageRows[0]);
+                $preferredOutCol = $isBoundaryOut ? $arr['target_col'] : $arr['source_col'];
+                $preferredInCol = $arr['target_col'];
+                $occupiedOut = $outEdge === 'top'
+                    ? ($occupiedTopCols[$srcPage] ?? [])
+                    : ($occupiedBottomCols[$srcPage] ?? []);
+                $occupiedIn = $inEdge === 'top'
+                    ? ($occupiedTopCols[$dstPage] ?? [])
+                    : ($occupiedBottomCols[$dstPage] ?? []);
 
-                if ($isTgtFirst) {
-                    $arr['in_placement'] = 'baris-konektor';
-                    $arr['in_col'] = $arr['target_col'];
-                    $arr['in_side'] = null;
+                [$jointCol, $jointScore] = $this->pickBestJointEdgeConnectorColumn(
+                    $srcPageRows,
+                    $arr['src_act_idx'],
+                    $outEdge,
+                    $preferredOutCol,
+                    $dstPageRows,
+                    $arr['tgt_act_idx'],
+                    $inEdge,
+                    $preferredInCol,
+                    $numExecutors,
+                    $actCols,
+                    $occupiedOut,
+                    $occupiedIn,
+                    $manualSideRaw,
+                    $siblingCol,
+                    $isBackward
+                );
+
+                if ($jointScore < 1000.0) {
+                    $pickedOutCol = $jointCol;
+                    $pickedInCol = $jointCol;
                 } else {
-                    $tCol = $arr['target_col'];
-                    $pickedCol = null;
-                    $pickedSide = null;
+                    $pickedOutCol = $this->pickBestEdgeConnectorColumn(
+                        $srcPageRows,
+                        $arr['src_act_idx'],
+                        $outEdge,
+                        $preferredOutCol,
+                        $numExecutors,
+                        $actCols,
+                        $occupiedOut,
+                        $manualSideRaw,
+                        $isBackward
+                    );
+                    $pickedInCol = $this->pickBestEdgeConnectorColumn(
+                        $dstPageRows,
+                        $arr['tgt_act_idx'],
+                        $inEdge,
+                        $preferredInCol,
+                        $numExecutors,
+                        $actCols,
+                        $occupiedIn,
+                        null,
+                        $isBackward
+                    );
+                }
 
-                    // Utamakan sisi kiri bila kolom pelaksana > 0
-                    if (($tCol - 1 >= 0) && ! isset($occupiedInline[$arr['tgt_act_idx']][$tCol - 1])) {
-                        $pickedCol = $tCol - 1;
-                        $pickedSide = 'left';
-                    } elseif (($tCol + 1 < $numExecutors) && ! isset($occupiedInline[$arr['tgt_act_idx']][$tCol + 1])) {
-                        $pickedCol = $tCol + 1;
-                        $pickedSide = 'right';
-                    }
+                $arr['out_placement'] = 'baris-konektor';
+                $arr['out_edge'] = $outEdge;
+                $arr['out_col'] = $pickedOutCol;
+                $arr['out_side'] = null;
 
-                    if ($pickedCol !== null) {
-                        $arr['in_placement'] = 'sebaris';
-                        $arr['in_col'] = $pickedCol;
-                        $arr['in_side'] = $pickedSide;
-                        $occupiedInline[$arr['tgt_act_idx']][$pickedCol] = true;
-                    } else {
-                        // Fallback 3e: insert row immediately before
-                        $arr['in_placement'] = 'baris-konektor-sisip';
-                        $arr['in_col'] = $tCol;
-                        $arr['in_side'] = null;
-                    }
+                $arr['in_placement'] = 'baris-konektor';
+                $arr['in_edge'] = $inEdge;
+                $arr['in_col'] = $pickedInCol;
+                $arr['in_side'] = null;
+
+                if ($outEdge === 'top') {
+                    $occupiedTopCols[$srcPage][$pickedOutCol] = true;
+                } else {
+                    $occupiedBottomCols[$srcPage][$pickedOutCol] = true;
+                }
+
+                if ($inEdge === 'top') {
+                    $occupiedTopCols[$dstPage][$pickedInCol] = true;
+                } else {
+                    $occupiedBottomCols[$dstPage][$pickedInCol] = true;
                 }
             }
             unset($arr);
 
-            // Pack Rule-2 connector rows per page avoiding column collisions
+            // Pack edge connector rows per page avoiding column collisions
             $topRowsPerPage = [];
             $bottomRowsPerPage = [];
             foreach ($pages as $pIdx => $_) {
@@ -413,45 +459,29 @@ class SopPaginator
                 $bottomRowsPerPage[$pIdx] = [];
             }
 
-            // Top rows (incoming, rule-2 only)
-            foreach ($interpageArrows as $arr) {
-                if ($arr['in_placement'] !== 'baris-konektor') {
-                    continue;
-                }
-                $p = $arr['dst_page'];
-                $col = $arr['in_col'];
-                $placed = false;
-                foreach ($topRowsPerPage[$p] as &$rowItems) {
+            $packEdgeConnector = function (array &$edgeRows, int $col, string $arah, array $arr): void {
+                foreach ($edgeRows as &$rowItems) {
                     if (! isset($rowItems[$col])) {
-                        $rowItems[$col] = $arr;
-                        $placed = true;
-                        break;
-                    }
-                }
-                unset($rowItems);
-                if (! $placed) {
-                    $topRowsPerPage[$p][] = [$col => $arr];
-                }
-            }
+                        $rowItems[$col] = ['arah' => $arah, 'arr' => $arr];
 
-            // Bottom rows (outgoing, rule-2 only)
-            foreach ($interpageArrows as $arr) {
-                if ($arr['out_placement'] !== 'baris-konektor') {
-                    continue;
-                }
-                $p = $arr['src_page'];
-                $col = $arr['out_col'];
-                $placed = false;
-                foreach ($bottomRowsPerPage[$p] as &$rowItems) {
-                    if (! isset($rowItems[$col])) {
-                        $rowItems[$col] = $arr;
-                        $placed = true;
-                        break;
+                        return;
                     }
                 }
                 unset($rowItems);
-                if (! $placed) {
-                    $bottomRowsPerPage[$p][] = [$col => $arr];
+                $edgeRows[] = [$col => ['arah' => $arah, 'arr' => $arr]];
+            };
+
+            foreach ($interpageArrows as $arr) {
+                if ($arr['in_edge'] === 'top') {
+                    $packEdgeConnector($topRowsPerPage[$arr['dst_page']], $arr['in_col'], 'in', $arr);
+                } else {
+                    $packEdgeConnector($bottomRowsPerPage[$arr['dst_page']], $arr['in_col'], 'in', $arr);
+                }
+
+                if ($arr['out_edge'] === 'top') {
+                    $packEdgeConnector($topRowsPerPage[$arr['src_page']], $arr['out_col'], 'out', $arr);
+                } else {
+                    $packEdgeConnector($bottomRowsPerPage[$arr['src_page']], $arr['out_col'], 'out', $arr);
                 }
             }
 
@@ -520,13 +550,17 @@ class SopPaginator
         foreach ($finalPages as $pIdx => $pActivityIndices) {
             $rows = [];
 
-            // 1. Top connector rows (incoming, rule-2)
+            // 1. Top connector rows (page top edge: incoming forward or outgoing backward loop)
             foreach ($finalTopRows[$pIdx] as $topRowCols) {
                 $conns = [];
-                foreach ($topRowCols as $col => $arr) {
+                $dirs = [];
+                foreach ($topRowCols as $col => $entry) {
+                    $arr = $entry['arr'];
+                    $arah = $entry['arah'];
+                    $dirs[$arah] = true;
                     $conns[] = [
                         'label' => $arr['label'],
-                        'arah' => 'in',
+                        'arah' => $arah,
                         'kolomPelaksana' => $col,
                         'col' => $col,
                         'aktivitasTujuanId' => $arr['target_activity_id'],
@@ -539,9 +573,10 @@ class SopPaginator
                         'is_inline' => false,
                     ];
                 }
+                $rowDir = count($dirs) === 1 ? (string) array_key_first($dirs) : 'mixed';
                 $rows[] = [
                     'type' => 'connector',
-                    'connector_direction' => 'in',
+                    'connector_direction' => $rowDir,
                     'height_mm' => $connectorHeightMM,
                     'connectors' => $conns,
                 ];
@@ -651,13 +686,17 @@ class SopPaginator
                 }
             }
 
-            // 3. Bottom connector rows (outgoing, rule-2)
+            // 3. Bottom connector rows (page bottom edge: outgoing forward or incoming backward loop)
             foreach ($finalBottomRows[$pIdx] as $bottomRowCols) {
                 $conns = [];
-                foreach ($bottomRowCols as $col => $arr) {
+                $dirs = [];
+                foreach ($bottomRowCols as $col => $entry) {
+                    $arr = $entry['arr'];
+                    $arah = $entry['arah'];
+                    $dirs[$arah] = true;
                     $conns[] = [
                         'label' => $arr['label'],
-                        'arah' => 'out',
+                        'arah' => $arah,
                         'kolomPelaksana' => $col,
                         'col' => $col,
                         'aktivitasTujuanId' => $arr['target_activity_id'],
@@ -670,9 +709,10 @@ class SopPaginator
                         'is_inline' => false,
                     ];
                 }
+                $rowDir = count($dirs) === 1 ? (string) array_key_first($dirs) : 'mixed';
                 $rows[] = [
                     'type' => 'connector',
-                    'connector_direction' => 'out',
+                    'connector_direction' => $rowDir,
                     'height_mm' => $connectorHeightMM,
                     'connectors' => $conns,
                 ];
@@ -753,6 +793,157 @@ class SopPaginator
             'activity_page_map' => $activityPageMap,
             'interpage_arrows' => $finalInterpageArrows,
         ];
+    }
+
+    /**
+     * Pick a single aligned column across both source and destination page edges so matching
+     * connector pairs (e.g. B out & B in) line up vertically across the page break.
+     *
+     * @return array{0: int, 1: float}
+     */
+    protected function pickBestJointEdgeConnectorColumn(
+        array $srcPageActIndices,
+        int $srcActIdx,
+        string $outEdge,
+        int $preferredOutCol,
+        array $dstPageActIndices,
+        int $tgtActIdx,
+        string $inEdge,
+        int $preferredInCol,
+        int $numExecutors,
+        array $actCols,
+        array $occupiedOutCols,
+        array $occupiedInCols,
+        ?string $manualSide = null,
+        ?int $siblingCol = null,
+        bool $preferLeft = false
+    ): array {
+        if ($numExecutors <= 1) {
+            $penalty = (! empty($occupiedOutCols[0]) ? 1000.0 : 0.0) + (! empty($occupiedInCols[0]) ? 1000.0 : 0.0);
+
+            return [0, $penalty];
+        }
+
+        $srcPos = array_search($srcActIdx, $srcPageActIndices, true);
+        $srcIntervening = $srcPos !== false
+            ? ($outEdge === 'top' ? array_slice($srcPageActIndices, 0, $srcPos) : array_slice($srcPageActIndices, $srcPos + 1))
+            : [];
+
+        $tgtPos = array_search($tgtActIdx, $dstPageActIndices, true);
+        $dstIntervening = $tgtPos !== false
+            ? ($inEdge === 'top' ? array_slice($dstPageActIndices, 0, $tgtPos) : array_slice($dstPageActIndices, $tgtPos + 1))
+            : [];
+
+        $srcCol = $actCols[$srcActIdx] ?? $preferredOutCol;
+        $bestCol = max(0, min($numExecutors - 1, $preferredInCol));
+        $bestScore = INF;
+
+        for ($col = 0; $col < $numExecutors; $col++) {
+            $score = 0.0;
+
+            if (! empty($occupiedOutCols[$col])) {
+                $score += 1000.0;
+            }
+            if (! empty($occupiedInCols[$col])) {
+                $score += 1000.0;
+            }
+
+            foreach ($srcIntervening as $interIdx) {
+                if (($actCols[$interIdx] ?? -1) === $col) {
+                    $score += 200.0;
+                }
+            }
+            foreach ($dstIntervening as $interIdx) {
+                if (($actCols[$interIdx] ?? -1) === $col) {
+                    $score += 200.0;
+                }
+            }
+
+            $score += (abs($col - $preferredOutCol) + abs($col - $preferredInCol)) * 10.0;
+
+            if ($manualSide === 'kiri' && $col >= $preferredOutCol) {
+                $score += 30.0;
+            } elseif ($manualSide === 'kanan' && $col <= $preferredOutCol) {
+                $score += 30.0;
+            } elseif ($siblingCol !== null && $siblingCol !== $srcCol) {
+                if ($siblingCol < $srcCol && $col > $srcCol) {
+                    $score -= 8.0;
+                } elseif ($siblingCol > $srcCol && $col < $srcCol) {
+                    $score -= 8.0;
+                }
+            } elseif ($preferLeft && $col < $preferredOutCol) {
+                $score -= 3.0;
+            }
+
+            if ($score < $bestScore) {
+                $bestScore = $score;
+                $bestCol = $col;
+            }
+        }
+
+        return [$bestCol, $bestScore];
+    }
+
+    /**
+     * Pick the clearest executor column on a page edge (top/bottom) for an off-page connector,
+     * avoiding already-occupied columns on that edge and activity shapes between the anchor and edge.
+     */
+    protected function pickBestEdgeConnectorColumn(
+        array $pageActIndices,
+        int $anchorActIdx,
+        string $edge,
+        int $preferredCol,
+        int $numExecutors,
+        array $actCols,
+        array $occupiedEdgeCols,
+        ?string $manualSide = null,
+        bool $preferLeft = false
+    ): int {
+        if ($numExecutors <= 1) {
+            return 0;
+        }
+
+        $anchorPos = array_search($anchorActIdx, $pageActIndices, true);
+        $interveningIndices = [];
+        if ($anchorPos !== false) {
+            $interveningIndices = $edge === 'top'
+                ? array_slice($pageActIndices, 0, $anchorPos)
+                : array_slice($pageActIndices, $anchorPos + 1);
+        }
+
+        $bestCol = max(0, min($numExecutors - 1, $preferredCol));
+        $bestScore = INF;
+
+        for ($col = 0; $col < $numExecutors; $col++) {
+            $score = 0.0;
+
+            if (! empty($occupiedEdgeCols[$col])) {
+                $score += 1000.0;
+            }
+
+            foreach ($interveningIndices as $interIdx) {
+                if (($actCols[$interIdx] ?? -1) === $col) {
+                    $score += 200.0;
+                }
+            }
+
+            $score += abs($col - $preferredCol) * 10.0;
+
+            if ($manualSide === 'kiri' && $col >= $preferredCol) {
+                $score += 30.0;
+            } elseif ($manualSide === 'kanan' && $col <= $preferredCol) {
+                $score += 30.0;
+            } elseif ($preferLeft && $col < $preferredCol) {
+                $score -= 3.0;
+            }
+
+            if ($score < $bestScore) {
+                $bestScore = $score;
+                $bestCol = $col;
+            }
+        }
+
+        return $bestCol;
     }
 
     /**
@@ -913,8 +1104,74 @@ class SopPaginator
         $total = 0;
 
         foreach ($paragraphs as $para) {
-            $len = strlen(trim($para));
-            $total += max(1, (int) ceil($len / $charsPerLine));
+            $trimmed = trim($para);
+            if ($trimmed === '') {
+                $total += 1;
+
+                continue;
+            }
+
+            $words = preg_split('/\s+/u', $trimmed, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $linesInPara = 1;
+            $currentLineLen = 0;
+
+            foreach ($words as $word) {
+                // Pecah token bertanda "/" yang lebih panjang dari 1 baris agar sesuai perilaku wrap browser
+                if (str_contains($word, '/') && mb_strlen($word) > $charsPerLine) {
+                    $segments = explode('/', $word);
+                    $lastIdx = count($segments) - 1;
+                    $chunks = [];
+                    foreach ($segments as $idx => $seg) {
+                        $chunks[] = $idx < $lastIdx ? $seg.'/' : $seg;
+                    }
+                    $chunks = array_values(array_filter($chunks, fn (string $c) => $c !== ''));
+
+                    foreach ($chunks as $chunkIdx => $chunk) {
+                        $chunkLen = mb_strlen($chunk);
+                        $spaceCost = ($chunkIdx === 0 && $currentLineLen > 0) ? 1 : 0;
+
+                        if ($currentLineLen === 0 || ($currentLineLen + $spaceCost + $chunkLen <= $charsPerLine)) {
+                            $currentLineLen += $spaceCost + $chunkLen;
+                        } else {
+                            $linesInPara++;
+                            $currentLineLen = $chunkLen;
+                        }
+
+                        if ($currentLineLen > $charsPerLine) {
+                            $extraLines = (int) floor(($currentLineLen - 1) / $charsPerLine);
+                            $linesInPara += $extraLines;
+                            $currentLineLen = (($currentLineLen - 1) % $charsPerLine) + 1;
+                        }
+                    }
+
+                    continue;
+                }
+
+                $wordLen = mb_strlen($word);
+
+                if ($currentLineLen === 0) {
+                    if ($wordLen <= $charsPerLine) {
+                        $currentLineLen = $wordLen;
+                    } else {
+                        $extraLines = (int) floor(($wordLen - 1) / $charsPerLine);
+                        $linesInPara += $extraLines;
+                        $currentLineLen = (($wordLen - 1) % $charsPerLine) + 1;
+                    }
+                } elseif ($currentLineLen + 1 + $wordLen <= $charsPerLine) {
+                    $currentLineLen += 1 + $wordLen;
+                } else {
+                    $linesInPara++;
+                    if ($wordLen <= $charsPerLine) {
+                        $currentLineLen = $wordLen;
+                    } else {
+                        $extraLines = (int) floor(($wordLen - 1) / $charsPerLine);
+                        $linesInPara += $extraLines;
+                        $currentLineLen = (($wordLen - 1) % $charsPerLine) + 1;
+                    }
+                }
+            }
+
+            $total += $linesInPara;
         }
 
         return max(1, $total);

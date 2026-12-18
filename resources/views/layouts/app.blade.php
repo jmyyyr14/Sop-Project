@@ -56,7 +56,7 @@ $pageTitle = $title ?? $routePageTitles[request()->route()?->getName() ?? ''] ??
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
-<body class="font-sans antialiased bg-page text-body">
+<body class="font-sans antialiased bg-page text-body h-screen overflow-hidden print:h-auto print:overflow-visible">
 
 {{-- Root Alpine component --}}
 <div
@@ -148,7 +148,7 @@ $pageTitle = $title ?? $routePageTitles[request()->route()?->getName() ?? ''] ??
                                 fn () => \App\Models\Sop::whereIn('owner_team_id', $teamIds)->where('status', 'draft')->count()
                             );
                         }
-                    } elseif ($currentUser->isAdmin()) {
+                    } elseif ($currentUser->isAdmin() || $currentUser->isPimpinan()) {
                         $userDraftCount = \Illuminate\Support\Facades\Cache::remember(
                             'sidebar_user_draft_count_'.$currentUser->id,
                             30,
@@ -406,7 +406,7 @@ $pageTitle = $title ?? $routePageTitles[request()->route()?->getName() ?? ''] ??
         </header>
 
         {{-- ── PAGE CONTENT ── --}}
-        <main id="main-content" class="flex-1 overflow-y-auto">
+        <main id="main-content" class="flex-1 overflow-y-auto" style="overflow-anchor: none;">
             <div class="p-4 sm:p-6 max-w-[1400px] mx-auto">
                 @if (auth()->user()?->isUnassignedTim())
                     <div role="alert" class="mb-5 p-4 rounded-xl bg-warning-bg border border-[var(--warning-border)] text-warning-text flex items-center gap-3 shadow-xs">

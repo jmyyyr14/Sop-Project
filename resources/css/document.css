@@ -349,6 +349,74 @@
     overflow-wrap: anywhere;
 }
 
+.sop-cover-sheet.sop-cover-density-padat .sop-box-cell,
+.sop-cover-sheet.sop-cover-density-sangat-padat .sop-box-cell,
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-box-cell {
+    height: auto !important;
+}
+
+.sop-cover-sheet.sop-cover-density-padat .sop-cover-bottom-table tr:last-child .sop-box-cell,
+.sop-cover-sheet.sop-cover-density-sangat-padat .sop-cover-bottom-table tr:last-child .sop-box-cell,
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-bottom-table tr:last-child .sop-box-cell {
+    height: 100% !important;
+}
+
+.sop-cover-sheet.sop-cover-density-padat .sop-cover-list {
+    font-size: 8pt;
+    line-height: 1.18;
+}
+.sop-cover-sheet.sop-cover-density-padat .sop-cover-box-header {
+    height: 19px;
+    min-height: 19px;
+    max-height: 19px;
+    font-size: 8.5pt;
+}
+.sop-cover-sheet.sop-cover-density-padat .sop-cover-box-body {
+    padding: 3px 7px;
+}
+
+.sop-cover-sheet.sop-cover-density-sangat-padat .sop-cover-list {
+    font-size: 7.2pt;
+    line-height: 1.14;
+}
+.sop-cover-sheet.sop-cover-density-sangat-padat .sop-cover-box-header {
+    height: 17px;
+    min-height: 17px;
+    max-height: 17px;
+    font-size: 8pt;
+}
+.sop-cover-sheet.sop-cover-density-sangat-padat .sop-cover-box-body {
+    padding: 2px 6px;
+}
+
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-top-table,
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-left-cell,
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-right-cell,
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-meta-grid {
+    height: 66mm;
+    max-height: 66mm;
+}
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-logo-img {
+    height: 74px;
+    margin-bottom: 8px;
+}
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-row-disahkan {
+    min-height: 20mm;
+}
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-list {
+    font-size: 6.5pt;
+    line-height: 1.1;
+}
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-box-header {
+    height: 15px;
+    min-height: 15px;
+    max-height: 15px;
+    font-size: 7.5pt;
+}
+.sop-cover-sheet.sop-cover-density-ekstrem .sop-cover-box-body {
+    padding: 1.5px 6px;
+}
+
 @media print {
     html, body {
         margin: 0 !important;

@@ -209,14 +209,19 @@ class TeamAccessControlTest extends TestCase
         $this->actingAs($this->pimpinan)->get(route('rekap'))->assertOk();
         $this->actingAs($this->pimpinan)->get(route('rekap.print'))->assertOk();
 
-        // Pimpinan ditolak 403 untuk semua aksi tulis & kotak sampah & admin
-        $this->actingAs($this->pimpinan)->get(route('sop.create'))->assertForbidden();
+        // Pimpinan bisa membuat SOP baru & mengedit SOP miliknya sendiri, namun tetap 403 untuk SOP tim lain & halaman admin
+        $this->actingAs($this->pimpinan)->get(route('dashboard'))->assertSee('Buat SOP Baru');
+        $createResponse = $this->actingAs($this->pimpinan)->get(route('sop.create'));
+        $createResponse->assertRedirect();
+        $ownSop = Sop::withoutGlobalScopes()->where('user_id', $this->pimpinan->id)->latest('id')->firstOrFail();
+        $this->actingAs($this->pimpinan)->get(route('sop.edit', $ownSop))->assertOk();
+        $this->actingAs($this->pimpinan)->get(route('sop.trash'))->assertOk();
+
+        // Pimpinan tetap ditolak 403 untuk mengedit SOP tim lain & halaman admin
         $this->actingAs($this->pimpinan)->get(route('sop.edit', $sopA))->assertForbidden();
-        $this->actingAs($this->pimpinan)->get(route('sop.trash'))->assertForbidden();
         $this->actingAs($this->pimpinan)->get(route('admin.teams'))->assertForbidden();
         $this->actingAs($this->pimpinan)->get(route('settings'))->assertForbidden();
 
-        $this->actingAs($this->pimpinan)->get(route('dashboard'))->assertDontSee('Buat SOP Baru');
         $this->actingAs($this->pimpinan)->get(route('sop.show', $sopA))->assertDontSee('Edit SOP');
 
         // Admin penuh

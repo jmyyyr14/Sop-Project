@@ -7,6 +7,7 @@ use App\Models\SopActivity;
 use App\Models\SopExecutor;
 use App\Models\User;
 use App\Services\FlowchartRouter;
+use App\Services\SopPaginator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -264,5 +265,55 @@ class SopFlowchartArrowTest extends TestCase
                 }
             }
         }
+    }
+
+    public function test_paginator_accounts_for_word_wrap_so_row_height_matches_svg(): void
+    {
+        $sop = Sop::create([
+            'user_id' => $this->user->id,
+            'kategori' => 'reguler',
+            'bagian_tim_kerja' => 'Statistik Sosial',
+            'nama_sop' => 'SOP Uji Tinggi Baris Word Wrap',
+            'status' => 'draft',
+            'current_version' => 1,
+        ]);
+
+        $exec = SopExecutor::create(['sop_id' => $sop->id, 'nama' => 'Petugas', 'urutan' => 1]);
+        $act1 = SopActivity::create([
+            'sop_id' => $sop->id,
+            'executor_id' => $exec->id,
+            'urutan' => 1,
+            'uraian' => 'Melakukan receiving dan batching dokumen masuk',
+            'shape' => 'process',
+            'input' => 'Dokumen/Kuesioner, Aplikasi Sipmen, Excel',
+            'waktu' => '7 Hari',
+            'output' => 'Dokumen Hasil Batching',
+        ]);
+        $act2 = SopActivity::create([
+            'sop_id' => $sop->id,
+            'executor_id' => $exec->id,
+            'urutan' => 2,
+            'uraian' => 'Selesai',
+            'shape' => 'end',
+        ]);
+        $act1->update(['next_activity_id' => $act2->id]);
+
+        $pagination = app(SopPaginator::class)->paginate($sop->fresh());
+        $firstRowHeight = (float) $pagination['pages'][0]['rows'][0]['height_mm'];
+
+        // 5 baris * 3.6mm + 4mm padding vertikal = 22.0mm (sebelumnya hanya 18.5mm sehingga SVG putus)
+        $this->assertGreaterThanOrEqual(22.0, $firstRowHeight);
+
+        $html = view('sop.partials.table', [
+            'sop' => $sop->fresh(),
+            'executors' => $sop->executors()->orderBy('urutan')->get(),
+            'activities' => $sop->activities()->orderBy('urutan')->get(),
+            'pagination' => $pagination,
+        ])->render();
+
+        $this->assertStringContainsString('<div class="header-cell header-cell-top">No.</div>', $html);
+        $this->assertStringContainsString('<div class="header-cell header-cell-top">Kegiatan</div>', $html);
+        $this->assertStringContainsString('<th colspan="3"', $html);
+        $this->assertStringContainsString('<div class="header-cell header-cell-top">Keterangan</div>', $html);
     }
 }

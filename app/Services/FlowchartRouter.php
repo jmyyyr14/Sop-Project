@@ -274,7 +274,8 @@ class FlowchartRouter
                         $w = max(6.0, $colWidth - 2.0);
                     }
                     $h = 9.0;
-                    $cy = ($dir === 'out') ? max($rowH / 2.0, 7.0) : ($rowH / 2.0);
+                    $cDir = $c['arah'] ?? $dir;
+                    $cy = ($cDir === 'out') ? max($rowH / 2.0, 7.0) : ($rowH / 2.0);
                     if ($cy + ($h / 2.0) > $rowH) {
                         $cy = $rowH / 2.0;
                     }
@@ -601,8 +602,11 @@ class FlowchartRouter
                 $connItemIdx = null;
 
                 foreach ($rows as $rIdx => $r) {
-                    if ($r['type'] === 'connector' && ($r['connector_direction'] ?? '') === 'out') {
+                    if ($r['type'] === 'connector') {
                         foreach ($r['connectors'] as $cIdx => $c) {
+                            if (($c['arah'] ?? '') !== 'out') {
+                                continue;
+                            }
                             $matchSrc = false;
                             $srcActId = (string) ($act['id'] ?? (is_object($act) ? ($act->id ?? '') : '') ?? '');
                             $srcTempId = (string) ($act['temp_id'] ?? (is_object($act) ? ($act->temp_id ?? '') : '') ?? '');
@@ -782,13 +786,17 @@ class FlowchartRouter
             );
         }
 
-        // 8. Route Connector In -> Target Activity
+        // 8. Route Connector In -> Target Activity (supports top-edge downward & bottom-edge upward)
         foreach ($rows as $connRowIdx => &$cRow) {
-            if ($cRow['type'] !== 'connector' || ($cRow['connector_direction'] ?? '') !== 'in') {
+            if ($cRow['type'] !== 'connector') {
                 continue;
             }
 
             foreach ($cRow['connectors'] as $c) {
+                if (($c['arah'] ?? '') !== 'in') {
+                    continue;
+                }
+
                 $tgtActIdx = $c['target_act_idx'];
                 $tgtActId = (string) ($c['target_activity_id'] ?? '');
 
@@ -816,23 +824,30 @@ class FlowchartRouter
 
                 $tgtRow = &$rows[$tgtLocalIdx];
                 $tgtShape = $tgtRow['shape'];
+                $tgtCol = (int) $tgtRow['col'];
+                $cCol = (int) $c['col'];
                 $cx = $c['cx'];
+                $cTop = $c['top'];
                 $cBottom = $c['bottom'];
                 $connRowH = (float) ($cRow['height'] ?? 12.0);
 
-                $hasObstacle = $this->hasShapeInColumnBetween($rows, (int) $c['col'], $connRowIdx, $tgtLocalIdx);
+                $isDownward = $tgtLocalIdx > $connRowIdx;
+                $minBetween = min($connRowIdx, $tgtLocalIdx);
+                $maxBetween = max($connRowIdx, $tgtLocalIdx);
+                $hasObstacle = $this->hasShapeInColumnBetween($rows, $cCol, $minBetween, $maxBetween);
                 $tgtRowHeight = (float) ($rows[$tgtLocalIdx]['height'] ?? self::DEFAULT_MIN_ROW_HEIGHT_MM);
                 $tgtCy = (float) ($tgtShape['cy'] ?? ($tgtRowHeight / 2.0));
 
-                if (! $hasObstacle && ($usedPorts[$tgtLocalIdx]['top'] ?? 0) === 0) {
-                    $usedPorts[$tgtLocalIdx]['top'] = ($usedPorts[$tgtLocalIdx]['top'] ?? 0) + 1;
-                    $cRow['lines'][] = [
-                        'x1' => $cx, 'y1' => $cBottom,
-                        'x2' => $cx, 'y2' => $connRowH,
-                        'type' => 'connector-in-exit',
-                    ];
+                $verticalPort = $isDownward ? 'top' : 'bottom';
+                $sameColumnClear = ($cCol === $tgtCol) && ! $hasObstacle && (($usedPorts[$tgtLocalIdx][$verticalPort] ?? 0) === 0);
 
-                    for ($k = $connRowIdx + 1; $k < $tgtLocalIdx; $k++) {
+                if ($sameColumnClear) {
+                    $usedPorts[$tgtLocalIdx][$verticalPort] = ($usedPorts[$tgtLocalIdx][$verticalPort] ?? 0) + 1;
+                    $cRow['lines'][] = $isDownward
+                        ? ['x1' => $cx, 'y1' => $cBottom, 'x2' => $cx, 'y2' => $connRowH, 'type' => 'connector-in-exit']
+                        : ['x1' => $cx, 'y1' => $cTop, 'x2' => $cx, 'y2' => 0.0, 'type' => 'connector-in-exit'];
+
+                    for ($k = $minBetween + 1; $k < $maxBetween; $k++) {
                         $kRowH = (float) ($rows[$k]['height'] ?? self::DEFAULT_MIN_ROW_HEIGHT_MM);
                         $rows[$k]['lines'][] = [
                             'x1' => $cx, 'y1' => 0.0,
@@ -841,36 +856,110 @@ class FlowchartRouter
                         ];
                     }
 
-                    $arr = $this->buildArrow($tgtShape, 'down', $tgtCy);
-                    $stopY = max(0.0, $arr['baseCenter']['y']);
+                    $arrowDir = $isDownward ? 'down' : 'up';
+                    $arr = $this->buildArrow($tgtShape, $arrowDir, $tgtCy);
+                    $stopY = $arr['baseCenter']['y'];
 
-                    if ($stopY > 0.0) {
+                    if ($isDownward && $stopY > 0.0) {
                         $tgtRow['lines'][] = [
                             'x1' => $cx, 'y1' => 0.0,
                             'x2' => $cx, 'y2' => $stopY,
                             'type' => 'connector-in-entry',
                         ];
+                    } elseif (! $isDownward && $stopY < $tgtRowHeight) {
+                        $tgtRow['lines'][] = [
+                            'x1' => $cx, 'y1' => $tgtRowHeight,
+                            'x2' => $cx, 'y2' => $stopY,
+                            'type' => 'connector-in-entry',
+                        ];
                     }
                     $tgtRow['arrows'][] = $arr;
+                } elseif ($cCol !== $tgtCol && ! $hasObstacle) {
+                    $entrySide = ($cCol < $tgtCol) ? 'left' : 'right';
+                    $arrowDir = ($cCol < $tgtCol) ? 'right' : 'left';
+                    $existingOnSide = (int) ($usedPorts[$tgtLocalIdx][$entrySide] ?? 0);
+                    $usedPorts[$tgtLocalIdx][$entrySide] = $existingOnSide + 1;
+
+                    $cRow['lines'][] = $isDownward
+                        ? ['x1' => $cx, 'y1' => $cBottom, 'x2' => $cx, 'y2' => $connRowH, 'type' => 'connector-in-exit']
+                        : ['x1' => $cx, 'y1' => $cTop, 'x2' => $cx, 'y2' => 0.0, 'type' => 'connector-in-exit'];
+
+                    for ($k = $minBetween + 1; $k < $maxBetween; $k++) {
+                        $kRowH = (float) ($rows[$k]['height'] ?? self::DEFAULT_MIN_ROW_HEIGHT_MM);
+                        $rows[$k]['lines'][] = [
+                            'x1' => $cx, 'y1' => 0.0,
+                            'x2' => $cx, 'y2' => $kRowH,
+                            'type' => 'vertical-pass-through',
+                        ];
+                    }
+
+                    $arr = $this->buildArrow($tgtShape, $arrowDir, $tgtCy);
+                    $stopX = $arr['baseCenter']['x'];
+                    $entryStartY = $isDownward ? 0.0 : $tgtRowHeight;
+
+                    $tgtRow['lines'][] = [
+                        'x1' => $cx, 'y1' => $entryStartY,
+                        'x2' => $cx, 'y2' => $tgtCy,
+                        'type' => 'vertical-corridor-entry',
+                    ];
+                    $tgtRow['lines'][] = [
+                        'x1' => $cx,    'y1' => $tgtCy,
+                        'x2' => $stopX, 'y2' => $tgtCy,
+                        'type' => 'horizontal-entry',
+                    ];
+
+                    $hasExistingSideArrow = collect($tgtRow['arrows'])->contains(
+                        fn ($a) => ($a['targetEdge'] ?? '') === $entrySide && abs((float) ($a['cy'] ?? 0.0) - $tgtCy) < 0.5
+                    );
+                    if (! $hasExistingSideArrow) {
+                        $tgtRow['arrows'][] = $arr;
+                    }
                 } else {
-                    $usedPorts[$tgtLocalIdx]['right'] = ($usedPorts[$tgtLocalIdx]['right'] ?? 0) + 1;
-                    $corridorKey = "{$c['col']}_right";
-                    $shiftCount = $corridorCounters[$corridorKey] ?? 0;
-                    $corridorCounters[$corridorKey] = $shiftCount + 1;
-                    $xCorridor = $this->computeCorridorSlotX((int) $c['col'], 'right', $shiftCount, $colWidth, $offset, $tgtShape);
+                    if ($cCol === $tgtCol) {
+                        $entrySide = (($usedPorts[$tgtLocalIdx]['left'] ?? 0) === 0 && ($usedPorts[$tgtLocalIdx]['right'] ?? 0) > 0)
+                            ? 'left'
+                            : 'right';
+                    } else {
+                        $entrySide = ($cCol < $tgtCol) ? 'left' : 'right';
+                    }
+
+                    $corridorSide = $entrySide;
+                    $arrowDir = ($entrySide === 'left') ? 'right' : 'left';
+                    $existingIncoming = collect($placedPaths)->first(
+                        fn ($p) => ($p['to_row'] ?? null) === $tgtLocalIdx && ($p['target_port'] ?? null) === $entrySide
+                    );
+
+                    $usedPorts[$tgtLocalIdx][$entrySide] = ($usedPorts[$tgtLocalIdx][$entrySide] ?? 0) + 1;
+
+                    if ($existingIncoming !== null && ! empty($existingIncoming['points'])) {
+                        $inPts = $existingIncoming['points'];
+                        $nIn = count($inPts);
+                        $xBus = ($nIn >= 2) ? (float) $inPts[$nIn - 2]['x'] : $this->computeCorridorSlotX($tgtCol, $corridorSide, 0, $colWidth, $offset, $tgtShape);
+                        $busDirMatch = ($corridorSide === 'right' && $xBus > (float) ($tgtShape['cx'] ?? 0))
+                            || ($corridorSide === 'left' && $xBus < (float) ($tgtShape['cx'] ?? 0));
+                        $xCorridor = $busDirMatch ? $xBus : $this->computeCorridorSlotX($tgtCol, $corridorSide, 0, $colWidth, $offset, $tgtShape);
+                    } else {
+                        $corridorKey = "{$tgtCol}_{$corridorSide}";
+                        $shiftCount = $corridorCounters[$corridorKey] ?? 0;
+                        $corridorCounters[$corridorKey] = $shiftCount + 1;
+                        $xCorridor = $this->computeCorridorSlotX($tgtCol, $corridorSide, $shiftCount, $colWidth, $offset, $tgtShape);
+                    }
+
+                    $cEdgeY = $isDownward ? $cBottom : $cTop;
+                    $cRowEdgeY = $isDownward ? $connRowH : 0.0;
 
                     $cRow['lines'][] = [
-                        'x1' => $cx,        'y1' => $cBottom,
-                        'x2' => $xCorridor, 'y2' => $cBottom,
+                        'x1' => $cx,        'y1' => $cEdgeY,
+                        'x2' => $xCorridor, 'y2' => $cEdgeY,
                         'type' => 'horizontal',
                     ];
                     $cRow['lines'][] = [
-                        'x1' => $xCorridor, 'y1' => $cBottom,
-                        'x2' => $xCorridor, 'y2' => $connRowH,
-                        'type' => 'vertical-corridor-down',
+                        'x1' => $xCorridor, 'y1' => $cEdgeY,
+                        'x2' => $xCorridor, 'y2' => $cRowEdgeY,
+                        'type' => $isDownward ? 'vertical-corridor-down' : 'vertical-corridor-up',
                     ];
 
-                    for ($k = $connRowIdx + 1; $k < $tgtLocalIdx; $k++) {
+                    for ($k = $minBetween + 1; $k < $maxBetween; $k++) {
                         $kRowH = (float) ($rows[$k]['height'] ?? self::DEFAULT_MIN_ROW_HEIGHT_MM);
                         $rows[$k]['lines'][] = [
                             'x1' => $xCorridor, 'y1' => 0.0,
@@ -879,20 +968,23 @@ class FlowchartRouter
                         ];
                     }
 
-                    $arr = $this->buildArrow($tgtShape, 'left', $tgtCy);
-                    $stopX = $arr['baseCenter']['x'];
-
+                    $entryStartY = $isDownward ? 0.0 : $tgtRowHeight;
                     $tgtRow['lines'][] = [
-                        'x1' => $xCorridor, 'y1' => 0.0,
+                        'x1' => $xCorridor, 'y1' => $entryStartY,
                         'x2' => $xCorridor, 'y2' => $tgtCy,
                         'type' => 'vertical-corridor-entry',
                     ];
-                    $tgtRow['lines'][] = [
-                        'x1' => $xCorridor, 'y1' => $tgtCy,
-                        'x2' => $stopX,     'y2' => $tgtCy,
-                        'type' => 'horizontal-entry',
-                    ];
-                    $tgtRow['arrows'][] = $arr;
+
+                    if ($existingIncoming === null) {
+                        $arr = $this->buildArrow($tgtShape, $arrowDir, $tgtCy);
+                        $stopX = $arr['baseCenter']['x'];
+                        $tgtRow['lines'][] = [
+                            'x1' => $xCorridor, 'y1' => $tgtCy,
+                            'x2' => $stopX,     'y2' => $tgtCy,
+                            'type' => 'horizontal-entry',
+                        ];
+                        $tgtRow['arrows'][] = $arr;
+                    }
                 }
             }
         }
@@ -1010,7 +1102,7 @@ class FlowchartRouter
 
         // Build ordered list of preferred target ports on $tgtIdx (Requirement 2)
         if ($isConnectorTarget) {
-            $preferredTgtPorts = ['top', 'left', 'right'];
+            $preferredTgtPorts = $isDownward ? ['top', 'left', 'right'] : ['bottom', 'left', 'right', 'top'];
         } elseif ($isDownward) {
             // Incoming from above: prefer 'top', then side facing source, then opposite side, then 'bottom'
             $facingSide = ($srcCol < $tgtCol) ? 'left' : (($srcCol > $tgtCol) ? 'right' : 'right');

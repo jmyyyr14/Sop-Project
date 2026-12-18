@@ -13,6 +13,7 @@ use App\Services\SopRevisionService;
 use App\Support\Cover;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -909,14 +910,22 @@ class Wizard extends Component
     {
         $this->authorize('update', $this->sop);
 
-        $this->kualifikasi_pelaksana = $this->cleanList($this->kualifikasi_pelaksana);
-        $this->keterkaitan = $this->cleanList($this->keterkaitan);
-        $this->peralatan = $this->cleanList($this->peralatan);
-        $this->peringatan = $this->cleanList($this->peringatan);
-        $this->pencatatan_pendataan = $this->cleanList($this->pencatatan_pendataan);
+        $cleanedKualifikasi = $this->cleanList($this->kualifikasi_pelaksana);
+        $cleanedKeterkaitan = $this->cleanList($this->keterkaitan);
+        $cleanedPeralatan = $this->cleanList($this->peralatan);
+        $cleanedPeringatan = $this->cleanList($this->peringatan);
+        $cleanedPencatatan = $this->cleanList($this->pencatatan_pendataan);
         $cleanedDh = $this->cleanList($this->dasar_hukum);
-        if (! empty($cleanedDh)) {
-            $this->dasar_hukum = $cleanedDh;
+
+        if (! $isAuto) {
+            $this->kualifikasi_pelaksana = $cleanedKualifikasi;
+            $this->keterkaitan = $cleanedKeterkaitan;
+            $this->peralatan = $cleanedPeralatan;
+            $this->peringatan = $cleanedPeringatan;
+            $this->pencatatan_pendataan = $cleanedPencatatan;
+            if (! empty($cleanedDh)) {
+                $this->dasar_hukum = $cleanedDh;
+            }
         }
 
         $updatePayload = [
@@ -928,12 +937,12 @@ class Wizard extends Component
             'pengesah_jabatan' => $this->pengesah_jabatan ?: null,
             'pengesah_nama' => $this->pengesah_nama ?: null,
             'pengesah_nip' => $this->pengesah_nip ?: null,
-            'dasar_hukum' => $this->dasar_hukum,
-            'kualifikasi_pelaksana' => $this->kualifikasi_pelaksana,
-            'keterkaitan' => $this->keterkaitan,
-            'peralatan' => $this->peralatan,
-            'peringatan' => $this->peringatan,
-            'pencatatan_pendataan' => $this->pencatatan_pendataan,
+            'dasar_hukum' => ! empty($cleanedDh) ? $cleanedDh : $this->dasar_hukum,
+            'kualifikasi_pelaksana' => $cleanedKualifikasi,
+            'keterkaitan' => $cleanedKeterkaitan,
+            'peralatan' => $cleanedPeralatan,
+            'peringatan' => $cleanedPeringatan,
+            'pencatatan_pendataan' => $cleanedPencatatan,
         ];
 
         if (! $this->isNumberLocked) {
@@ -1267,14 +1276,93 @@ class Wizard extends Component
         ];
 
         if ($afterIndex !== null && isset($this->activities[$afterIndex])) {
-            array_splice($this->activities, $afterIndex + 1, 0, [$newActivity]);
-            $this->openCardIndex = $afterIndex + 1;
+            $insertedIndex = $afterIndex + 1;
+            array_splice($this->activities, $insertedIndex, 0, [$newActivity]);
+            $this->openCardIndex = $insertedIndex;
         } else {
             $this->activities[] = $newActivity;
-            $this->openCardIndex = count($this->activities) - 1;
+            $insertedIndex = count($this->activities) - 1;
+            $this->openCardIndex = $insertedIndex;
+        }
+
+        $prevIndex = $insertedIndex - 1;
+        if (
+            $prevIndex >= 0
+            && ($this->activities[$prevIndex]['shape'] ?? '') === 'decision'
+            && empty($this->activities[$prevIndex]['yes_activity_id'])
+        ) {
+            $this->activities[$prevIndex]['yes_activity_id'] = $newTempId;
+            $this->resetErrorBag("activities.{$prevIndex}.yes_activity_id");
+            $this->toastMessage = 'Cabang YA aktivitas No. '.($prevIndex + 1).' otomatis diarahkan ke No. '.($insertedIndex + 1).'.';
+            $this->showSuccessToast = true;
+            $this->dispatch('show-toast', message: $this->toastMessage);
         }
 
         $this->dispatch('preview-updated');
+    }
+
+    public function addActivityAndLinkBranch(int $sourceIndex, string $branch = 'yes'): void
+    {
+        $this->authorize('update', $this->sop);
+
+        if (! isset($this->activities[$sourceIndex])) {
+            return;
+        }
+
+        $branch = in_array($branch, ['yes', 'no'], true) ? $branch : 'yes';
+        $newTempId = 'temp_'.uniqid();
+        $defaultExecutorId = $this->activities[$sourceIndex]['executor_id'] ?? ($this->executors[0]['id'] ?? null);
+
+        $newActivity = [
+            'id' => null,
+            'temp_id' => $newTempId,
+            'uraian' => '',
+            'executor_id' => $defaultExecutorId,
+            'shape' => 'process',
+            'next_activity_id' => null,
+            'yes_activity_id' => null,
+            'no_activity_id' => null,
+            'yes_side' => null,
+            'no_side' => null,
+            'input' => '',
+            'waktu' => '',
+            'output' => '',
+            'keterangan' => '',
+        ];
+
+        $insertedIndex = $sourceIndex + 1;
+        array_splice($this->activities, $insertedIndex, 0, [$newActivity]);
+
+        $field = $branch === 'no' ? 'no_activity_id' : 'yes_activity_id';
+        $this->activities[$sourceIndex][$field] = $newTempId;
+        $this->resetErrorBag("activities.{$sourceIndex}.{$field}");
+
+        $this->openCardIndex = $insertedIndex;
+        $branchLabel = $branch === 'no' ? 'TIDAK' : 'YA';
+        $this->toastMessage = 'Aktivitas No. '.($insertedIndex + 1)." dibuat & dihubungkan ke cabang {$branchLabel} No. ".($sourceIndex + 1).'.';
+        $this->showSuccessToast = true;
+        $this->dispatch('show-toast', message: $this->toastMessage);
+        $this->dispatch('preview-updated');
+    }
+
+    public function updatedActivities(mixed $value, ?string $key = null): void
+    {
+        if ($key !== null && preg_match('/^(\d+)\.shape$/', $key, $matches) === 1 && $value === 'decision') {
+            $index = (int) $matches[1];
+
+            if (
+                isset($this->activities[$index])
+                && empty($this->activities[$index]['yes_activity_id'])
+                && isset($this->activities[$index + 1])
+            ) {
+                $nextTarget = $this->activities[$index + 1]['id'] ?? $this->activities[$index + 1]['temp_id'] ?? null;
+
+                if ($nextTarget !== null && (string) $nextTarget !== (string) ($this->activities[$index]['no_activity_id'] ?? '')) {
+                    $this->activities[$index]['yes_activity_id'] = (string) $nextTarget;
+                    $this->resetErrorBag("activities.{$index}.yes_activity_id");
+                }
+            }
+        }
     }
 
     public function duplicateActivity(int $index): void
@@ -2509,15 +2597,18 @@ class Wizard extends Component
         ]);
 
         try {
-            $fromDb = SopExecutor::where('sop_id', '!=', $this->sop->id)
-                ->whereNotNull('nama')
-                ->where('nama', '!=', '')
-                ->select('nama', DB::raw('count(*) as count'))
-                ->groupBy('nama')
-                ->orderByDesc('count')
-                ->limit(12)
-                ->pluck('nama')
-                ->toArray();
+            $fromDb = Cache::remember(
+                'wizard_suggested_executors_db',
+                120,
+                fn () => SopExecutor::whereNotNull('nama')
+                    ->where('nama', '!=', '')
+                    ->select('nama', DB::raw('count(*) as count'))
+                    ->groupBy('nama')
+                    ->orderByDesc('count')
+                    ->limit(12)
+                    ->pluck('nama')
+                    ->toArray()
+            );
         } catch (\Throwable $e) {
             $fromDb = [];
         }
